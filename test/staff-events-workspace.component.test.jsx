@@ -141,6 +141,117 @@ test('preserves an existing opaque Event identity and keeps legacy keys read-onl
   expect(screen.queryByRole('button', { name: 'Validate and preview' })).toBeNull();
 });
 
+test('copying an older private revision retains the key identity in both displayed and submitted public candidates', async () => {
+  signIn();
+  const privateId = '22222222-2222-4222-8222-222222222222';
+  const { publicPresentation: omitted, ...privateSummary } = { ...summary, id: privateId };
+  const submitted = [];
+  mockFetch((url, init) => {
+    if (url.pathname.endsWith(`/${privateId}`)) return json({ revision: { ...privateSummary, payload: { weather: 'private-copy' } } });
+    if (init.method === 'GET') return json({ items: [summary, privateSummary] });
+    const body = JSON.parse(init.body);
+    submitted.push(body);
+    if (url.pathname.endsWith('/preview')) return advisory(body);
+    return json({ revision: { ...summary, ...body, id: '33333333-3333-4333-8333-333333333333' } }, 201);
+  });
+  render(<StaffEventsWorkspace apiBaseUrl={apiBaseUrl} authBaseUrl={authBaseUrl} view="editor" />);
+  fireEvent.click(await screen.findByRole('button', { name: `draft · ${summary.createdAt} · ${privateId}` }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Copy into new candidate' }));
+  fireEvent.click(screen.getByLabelText('Include public presentation when active'));
+  expect(screen.getByLabelText('Opaque Event ID').value).toBe(presentation.id);
+  expect(screen.getByLabelText('Opaque Event ID').readOnly).toBe(true);
+  fireEvent.change(screen.getByLabelText('Public title'), { target: { value: 'Copied private revision' } });
+  fireEvent.change(screen.getByLabelText('Public summary'), { target: { value: 'Explicit new public copy.' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Validate and preview' }));
+  await screen.findByRole('heading', { name: 'Advisory preview' });
+  fireEvent.click(screen.getByLabelText('I understand this creates an immutable revision and cannot cancel it before its end.'));
+  fireEvent.click(screen.getByRole('button', { name: 'Create immutable revision' }));
+  await screen.findByText('New immutable revision created. Refresh history before preparing another candidate.');
+  expect(submitted).toHaveLength(2);
+  expect(submitted.map((body) => body.publicPresentation.id)).toEqual([presentation.id, presentation.id]);
+});
+
+test('first public creation immediately locks its accepted record identity for the next candidate', async () => {
+  signIn();
+  const submitted = [];
+  mockFetch((url, init) => {
+    if (init.method === 'GET') return json({ items: [] });
+    const body = JSON.parse(init.body);
+    submitted.push(body);
+    return url.pathname.endsWith('/preview') ? advisory(body) : json({ revision: { ...summary, ...body } }, 201);
+  });
+  render(<StaffEventsWorkspace apiBaseUrl={apiBaseUrl} authBaseUrl={authBaseUrl} view="editor" />);
+  await screen.findByRole('heading', { name: 'New immutable Event candidate' });
+  fillPublicCandidate();
+  const chosenId = screen.getByLabelText('Opaque Event ID').value;
+  expect(screen.getByLabelText('Opaque Event ID').readOnly).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: 'Validate and preview' }));
+  await screen.findByRole('heading', { name: 'Advisory preview' });
+  fireEvent.click(screen.getByLabelText('I understand this creates an immutable revision and cannot cancel it before its end.'));
+  fireEvent.click(screen.getByRole('button', { name: 'Create immutable revision' }));
+  await screen.findByText('New immutable revision created. Refresh history before preparing another candidate.');
+  expect(screen.getByLabelText('Opaque Event ID').value).toBe(chosenId);
+  expect(screen.getByLabelText('Opaque Event ID').readOnly).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: 'Copy into new candidate' }));
+  fireEvent.change(screen.getByLabelText('Configuration payload (JSON, maximum 32 KiB)'), { target: { value: '{"next":true}' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Validate and preview' }));
+  await screen.findByRole('heading', { name: 'Advisory preview' });
+  expect(submitted.at(-1).publicPresentation.id).toBe(chosenId);
+});
+
+test('unseen older history blocks public authoring until an established identity is found and retained', async () => {
+  signIn();
+  const { publicPresentation: omitted, ...privateSummary } = { ...summary, id: '22222222-2222-4222-8222-222222222222', createdAt: '2026-11-15T11:00:00.000Z' };
+  let previewBody;
+  mockFetch((url, init) => {
+    if (init.method === 'POST') {
+      previewBody = JSON.parse(init.body);
+      return advisory(previewBody);
+    }
+    const cursor = url.searchParams.get('cursor');
+    if (!cursor) return json({ items: [privateSummary], nextCursor: 'older' });
+    if (cursor === 'older') return json({ items: [summary], nextCursor: 'oldest' });
+    return json({ items: [{ ...privateSummary, id: '33333333-3333-4333-8333-333333333333', createdAt: '2026-11-15T09:00:00.000Z' }] });
+  });
+  render(<StaffEventsWorkspace apiBaseUrl={apiBaseUrl} authBaseUrl={authBaseUrl} view="editor" />);
+  await screen.findByText(/Public Event identity is unresolved/);
+  expect(screen.getByLabelText('Include public presentation when active').disabled).toBe(true);
+  expect(screen.queryByRole('button', { name: 'Create immutable revision' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
+  await waitFor(() => expect(screen.getByLabelText('Include public presentation when active').disabled).toBe(false));
+  fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Next page' })).toBeNull());
+  fillPublicCandidate();
+  expect(screen.getByLabelText('Opaque Event ID').value).toBe(presentation.id);
+  expect(screen.getByLabelText('Opaque Event ID').readOnly).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: 'Validate and preview' }));
+  await screen.findByRole('heading', { name: 'Advisory preview' });
+  expect(previewBody.publicPresentation.id).toBe(presentation.id);
+});
+
+test('exhausting private-only history permits a new Event ID and a selected public detail resolves unseen history', async () => {
+  signIn();
+  const { publicPresentation: omitted, ...privateSummary } = { ...summary, id: '22222222-2222-4222-8222-222222222222', createdAt: '2026-11-15T11:00:00.000Z' };
+  mockFetch((url) => json({ items: [privateSummary], ...(url.searchParams.has('cursor') ? {} : { nextCursor: 'older' }) }));
+  const { unmount } = render(<StaffEventsWorkspace apiBaseUrl={apiBaseUrl} authBaseUrl={authBaseUrl} view="editor" />);
+  await screen.findByText(/Public Event identity is unresolved/);
+  fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
+  await waitFor(() => expect(screen.getByLabelText('Include public presentation when active').disabled).toBe(false));
+  fireEvent.click(screen.getByLabelText('Include public presentation when active'));
+  expect(screen.getByLabelText('Opaque Event ID').readOnly).toBe(false);
+  expect(screen.getByLabelText('Opaque Event ID').value).toMatch(/^evt_[a-f0-9]{32}$/);
+  unmount();
+  window.history.replaceState(null, '', `/admin/live-ops/events/?project=${project}&key=${key}&revision=${id}`);
+  mockFetch((url) => url.pathname.endsWith(`/${id}`) ? json({ revision: { ...summary, payload: {} } }) : json({ items: [privateSummary], nextCursor: 'older' }));
+  render(<StaffEventsWorkspace apiBaseUrl={apiBaseUrl} authBaseUrl={authBaseUrl} view="editor" />);
+  await screen.findByRole('heading', { name: 'Saved revision, read-only' });
+  expect(screen.queryByText(/Public Event identity is unresolved/)).toBeNull();
+  expect(screen.getByLabelText('Include public presentation when active').disabled).toBe(false);
+  fireEvent.click(screen.getByLabelText('Include public presentation when active'));
+  expect(screen.getByLabelText('Opaque Event ID').value).toBe(presentation.id);
+  expect(screen.getByLabelText('Opaque Event ID').readOnly).toBe(true);
+});
+
 test('discards a delayed staff response after local sign-out and removes saved private JSON', async () => {
   signIn();
   let resolveDetail;
@@ -190,3 +301,16 @@ test('cross-tab sign-out clears displayed data and a delayed Auth response canno
   expect(window.localStorage.getItem(BROWSER_AUTH_SESSION_STORAGE_KEY)).toBeNull();
   expect(screen.queryByRole('heading', { name: 'New immutable Event candidate' })).toBeNull();
 });
+
+function fillPublicCandidate() {
+  fireEvent.change(screen.getByLabelText('Starts at (UTC)'), { target: { value: summary.startsAt } });
+  fireEvent.change(screen.getByLabelText('Ends at (UTC, required)'), { target: { value: summary.endsAt } });
+  fireEvent.click(screen.getByLabelText('Include public presentation when active'));
+  fireEvent.change(screen.getByLabelText('Public title'), { target: { value: presentation.title } });
+  fireEvent.change(screen.getByLabelText('Public summary'), { target: { value: presentation.summary } });
+}
+
+function advisory(body) {
+  return json({ preview: { valid: true, advisory: true, evaluatedAt: '2026-11-15T10:00:00.000Z',
+    ...(body.publicPresentation ? { publicEvent: { ...body.publicPresentation, projectId: project, startsAt: body.startsAt, endsAt: body.endsAt } } : {}) } });
+}

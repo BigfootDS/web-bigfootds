@@ -26,6 +26,7 @@ export default function StaffEventsWorkspace({ apiBaseUrl, authBaseUrl, view = '
   const [history, setHistory] = useState(undefined);
   const [revision, setRevision] = useState(undefined);
   const [recordEventId, setRecordEventId] = useState(undefined);
+  const [identityResolved, setIdentityResolved] = useState(false);
   const [recordType, setRecordType] = useState(undefined);
   const [candidate, setCandidate] = useState(emptyCandidate);
   const [preview, setPreview] = useState(undefined);
@@ -47,6 +48,7 @@ export default function StaffEventsWorkspace({ apiBaseUrl, authBaseUrl, view = '
     setHistory(undefined);
     setRevision(undefined);
     setRecordEventId(undefined);
+    setIdentityResolved(false);
     setRecordType(undefined);
     setCandidate(emptyCandidate());
   }
@@ -138,6 +140,7 @@ export default function StaffEventsWorkspace({ apiBaseUrl, authBaseUrl, view = '
       setRevision(detail);
       const knownId = view === 'editor' ? (detail?.publicPresentation?.id ?? page.items.find((item) => item.configType === 'event_schedule' && item.publicPresentation)?.publicPresentation.id) : undefined;
       setRecordEventId(knownId);
+      setIdentityResolved(Boolean(knownId) || !page.nextCursor);
       setRecordType(detail?.configType ?? (view === 'editor' ? page.items[0]?.configType : undefined));
       setCandidate({ ...emptyCandidate(), eventId: knownId ?? generateStaffEventId() });
       setPhase('ready');
@@ -159,8 +162,9 @@ export default function StaffEventsWorkspace({ apiBaseUrl, authBaseUrl, view = '
         const knownId = next.items.find((item) => item.configType === 'event_schedule' && item.publicPresentation)?.publicPresentation.id;
         if (knownId) {
           setRecordEventId(knownId);
+          setIdentityResolved(true);
           setCandidate((previous) => ({ ...previous, eventId: knownId }));
-        }
+        } else if (!next.nextCursor) setIdentityResolved(true);
       }
       setStatus('Next page loaded.');
     });
@@ -173,6 +177,7 @@ export default function StaffEventsWorkspace({ apiBaseUrl, authBaseUrl, view = '
       setRecordType(detail.configType);
       if (detail.configType === 'event_schedule' && detail.publicPresentation) {
         setRecordEventId(detail.publicPresentation.id);
+        setIdentityResolved(true);
         setCandidate((previous) => ({ ...previous, eventId: detail.publicPresentation.id }));
       }
       setScope((previous) => ({ ...previous, revisionId: detail.id }));
@@ -191,15 +196,19 @@ export default function StaffEventsWorkspace({ apiBaseUrl, authBaseUrl, view = '
     invalidate();
     setCandidate({ status: 'draft', startsAt: revision.startsAt, endsAt: revision.endsAt ?? '', schemaVersion: String(revision.schemaVersion),
       payload: JSON.stringify(revision.payload, null, 2), publicVisible: revision.publicPresentation !== undefined,
-      eventId: revision.publicPresentation?.id ?? generateStaffEventId(), title: revision.publicPresentation?.title ?? '',
+      eventId: recordEventId ?? revision.publicPresentation?.id ?? generateStaffEventId(), title: revision.publicPresentation?.title ?? '',
       summary: revision.publicPresentation?.summary ?? '', tags: revision.publicPresentation?.tags.join(', ') ?? '' });
     setStatus('Copied into an unsaved candidate. Choose a new valid window; the saved revision has not changed.');
   }
 
   function previewCandidate(event) {
     event.preventDefault();
+    if (candidate.publicVisible && !identityResolved) {
+      setStatus('Load the remaining revision history before preparing public Event presentation.');
+      return;
+    }
     let body;
-    try { body = createStaffEventCandidate(candidate); }
+    try { body = createStaffEventCandidate({ ...candidate, eventId: recordEventId ?? candidate.eventId }); }
     catch {
       setPreview(undefined);
       setConfirmation(false);
@@ -215,9 +224,16 @@ export default function StaffEventsWorkspace({ apiBaseUrl, authBaseUrl, view = '
 
   async function createRevision() {
     if (!preview || !confirmation) return;
+    if (preview.candidate.publicPresentation && !identityResolved) return;
     const body = preview.candidate;
     await perform(async (send) => readStaffEventRevision(await send({ ...scope, operation: 'create', body }), scope), (saved) => {
       setRevision(saved);
+      setRecordType(saved.configType);
+      if (saved.publicPresentation) {
+        setRecordEventId(saved.publicPresentation.id);
+        setIdentityResolved(true);
+        setCandidate((previous) => ({ ...previous, eventId: saved.publicPresentation.id }));
+      }
       setStatus('New immutable revision created. Refresh history before preparing another candidate.');
     }, 'create');
   }
@@ -291,7 +307,8 @@ export default function StaffEventsWorkspace({ apiBaseUrl, authBaseUrl, view = '
             </fieldset>
             <fieldset disabled={busy}>
               <legend>Explicit public Event copy</legend>
-              <label className="staff-events__check"><input type="checkbox" checked={candidate.publicVisible} onChange={(event) => updateCandidate('publicVisible', event.target.checked)} />Include public presentation when active</label>
+              {!identityResolved && <p>Public Event identity is unresolved. Load older history before adding public presentation; unseen revisions may already own an Event ID.</p>}
+              <label className="staff-events__check"><input type="checkbox" disabled={!identityResolved} checked={candidate.publicVisible} onChange={(event) => updateCandidate('publicVisible', event.target.checked)} />Include public presentation when active</label>
               {candidate.publicVisible && <>
                 <label>Opaque Event ID<input required value={recordEventId ?? candidate.eventId} pattern="evt_[a-f0-9]{32}" readOnly={Boolean(recordEventId)} onChange={(event) => updateCandidate('eventId', event.target.value)} /></label>
                 <label>Public title<input required maxLength={160} value={candidate.title} onChange={(event) => updateCandidate('title', event.target.value)} /></label>

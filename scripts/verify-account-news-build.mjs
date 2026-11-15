@@ -69,8 +69,15 @@ try {
     assert.ok(html.includes('<noscript>'));
     assert.ok(!html.includes('type="password"') && !html.includes('name="code"'), 'An onboarding form was prerendered');
   }
+  for (const route of ['dashboard', 'events']) {
+    const html = await readFile(resolve(root, `dist/admin/live-ops/${route}/index.html`), 'utf8');
+    assert.ok(html.includes('<noscript>'), 'A staff shell omitted its no-JavaScript guidance');
+    assert.ok(!html.includes('<input') && !html.includes('<textarea'), 'A staff authoring form was prerendered');
+    assert.ok(!html.includes('createdByAuthUserId') && !html.includes('contentHash') && !html.includes('fake.access'), 'Staff state leaked into generated HTML');
+  }
   assert.equal(requests.length, 2, 'The build requested an unexpected service path');
-  console.log('Fixture build passed: three canonical articles, three legacy redirects, canonical RSS and two client-only onboarding pages.');
+  assert.ok(requests.every((path) => path.startsWith('/api/v1/news?') || path.startsWith('/api/v1/events?')), 'An editorial request ran during static build');
+  console.log('Fixture build passed: canonical News/redirects/RSS, two client-only onboarding pages, two staff Event shells and no editorial build calls.');
 } finally {
   await new Promise((resolveClose) => server.close(resolveClose));
 }

@@ -57,6 +57,16 @@ At this foundation stage, the browser sends a token pair only to MS-Auth:
 
 Do not reuse those header names blindly for another microservice. Each future authenticated browser feature must document and test that service's pair transport before it makes a request. Public news and Events remain anonymous and fully usable without a session.
 
+## Staff Event authoring
+
+`/admin/live-ops/dashboard/` lists a chosen project's configuration records. `/admin/live-ops/events/?project=<projectId>&key=<configKey>` shows revision history and prepares new `event_schedule` revisions. An optional `revision=<UUID>` selects a saved revision. These are fixed, client-only shells suitable for the existing static host; staff content is fetched after hydration and never generated into website HTML. The routes remain outside public navigation.
+
+MS-LiveOpsConfig attests administrator access for every request. Its website adapter verifies/renews the established MS-Auth session, sends the pair in `accessToken` and `refreshToken` headers without a browser `Authorization` header, and retries an authorisation denial at most once. Calls omit cookies, disable caching/referrers and reject redirects. Local sign-out, cross-tab session changes and scope changes discard pending results; a delayed verification cannot restore a signed-out or replaced session.
+
+The workspace validates a complete candidate through the service before offering explicit creation confirmation. Preview is advisory and reserves nothing. Saved revisions remain immutable, new UI candidates require a finite UTC end, and early cancellation/archive/rollback is unavailable. Existing metadata-only duplicate conflicts and overlapping published/scheduled windows remain service decisions. Existing opaque Event IDs are retained; legacy non-opaque Event keys and other configuration types are read-only in this Event editor. No ID migration is performed.
+
+The existing `PUBLIC_MS_LIVEOPSCONFIG_BASE_URL` and `PUBLIC_MS_AUTH_BASE_URL` build mappings are reused. See [staff Event setup and release instructions](documentation/staff-events.md) for exact API boundaries, local checks, production prerequisites, smoke checks and rollback limits. Source completion does not configure or deploy the service or website.
+
 ## Account creation and email verification
 
 `/account/register/` submits only email and password after checking the local confirmation. Auth returns generic `202` acceptance without a normal session. `/account/verify-email/` accepts a manually pasted 32-character hexadecimal code in a fixed JSON POST. Codes expire after 24 hours, are single-use and are invalidated by a deliberate replacement. The website never reads a code from a URL, stores one or signs in automatically after verification.

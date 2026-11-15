@@ -1,0 +1,12 @@
+---
+import BaseHead from '../../../../components/BaseHead.astro';
+import StaffEventsWorkspace from '../../../../components/StaffEventsWorkspace.jsx';
+---
+<!doctype html>
+<html lang="en-AU">
+  <head><BaseHead title="Staff Event authoring" description="Staff-only validation and new immutable Event revision authoring." /></head>
+  <body><main>
+    <StaffEventsWorkspace client:only="react" view="editor" apiBaseUrl={import.meta.env.PUBLIC_MS_LIVEOPSCONFIG_BASE_URL} authBaseUrl={import.meta.env.PUBLIC_MS_AUTH_BASE_URL} />
+    <noscript>JavaScript and an authorised administrator session are required for Event authoring. No staff data is included in this page.</noscript>
+  </main></body>
+</html>

@@ -82,6 +82,26 @@ test('serialises only validated editor fields and a strict UTC schedule', () => 
   }), isValidationError);
 });
 
+test('requires non-blank derived article content in every locale', () => {
+  const blank = { type: 'doc', format: 'tiptap-json-v1', content: [
+    { type: 'paragraph', content: [{ type: 'text', text: ' ' }] }
+  ] };
+  assert.throws(() => createEditorialNewsPostInput({
+    category: 'announcement', projectId: 'website', tags: [],
+    contents: [
+      { document: validDocument(), locale: 'en-AU', summary: 'Summary', title: 'Title' },
+      { document: blank, locale: 'fr-FR', summary: 'Résumé', title: 'Titre' }
+    ]
+  }), isValidationError);
+  const image = { type: 'doc', format: 'tiptap-json-v1', content: [{
+    type: 'image', attrs: { assetId, alt: 'An image' }
+  }] };
+  assert.equal(createEditorialNewsPostInput({
+    category: 'announcement', projectId: 'website', tags: [],
+    contents: [{ document: image, locale: 'en-AU', summary: 'Summary', title: 'Title' }]
+  }).content[0].document.content[0].type, 'image');
+});
+
 test('turns a historical calendar date into a stable immediate publication window', () => {
   const now = new Date('2026-09-30T12:00:00.000Z');
   assert.deepEqual(createEditorialNewsHistoricalPublicationInput({ now, publishedOn: '2024-12-29' }), {

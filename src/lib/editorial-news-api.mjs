@@ -1,4 +1,4 @@
-import { normaliseRichNewsDocument } from './news-rich-document.mjs';
+import { extractRichNewsDocumentText, normaliseRichNewsDocument } from './news-rich-document.mjs';
 
 const maximumTokenLength = 8_192;
 const maximumUploadBytes = 10 * 1024 * 1024;
@@ -278,8 +278,10 @@ export function createEditorialNewsPostInput(input) {
   const content = contentInputs.map((entry) => {
     if (!isRecord(entry)) throw new EditorialNewsApiError('validation');
     try {
+      const document = normaliseRichNewsDocument(entry.document);
+      if (extractRichNewsDocumentText(document).length === 0) throw new EditorialNewsApiError('validation');
       return {
-        document: normaliseRichNewsDocument(entry.document),
+        document,
         locale: readLocale(entry.locale),
         summary: readRequiredText(entry.summary, 600),
         title: readRequiredText(entry.title, 200)

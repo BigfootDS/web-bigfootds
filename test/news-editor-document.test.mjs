@@ -55,3 +55,31 @@ test('rejects unsupported Tiptap nodes instead of serialising a partial article'
     type: 'doc'
   }));
 });
+
+test('preserves empty editor paragraphs as service-valid blank blocks, including nested blocks', () => {
+  const input = { type: 'doc', content: [
+    { type: 'paragraph', content: [{ type: 'text', text: 'First' }] },
+    { type: 'paragraph' },
+    { type: 'paragraph', content: [] },
+    { type: 'blockquote', content: [{ type: 'paragraph' }] },
+    { type: 'bulletList', content: [{ type: 'listItem', content: [{ type: 'paragraph' }] }] }
+  ] };
+  const blank = { type: 'paragraph', content: [{ type: 'text', text: ' ' }] };
+  const result = createRichNewsDocumentFromTiptap(input);
+  assert.deepEqual(result.content, [
+    input.content[0], blank, blank,
+    { type: 'blockquote', content: [blank] },
+    { type: 'bulletList', content: [{ type: 'listItem', content: [blank] }] }
+  ]);
+  assert.deepEqual(createRichNewsDocumentFromTiptap(createTiptapNewsDocument(result)), result);
+  assert.equal(input.content[1].content, undefined);
+});
+
+test('rejects malformed paragraph content and empty unsupported headings', () => {
+  for (const content of [null, 'text', 42, [{ type: 'hardBreak' }]]) {
+    assert.throws(() => createRichNewsDocumentFromTiptap({ type: 'doc', content: [{ type: 'paragraph', content }] }));
+  }
+  assert.throws(() => createRichNewsDocumentFromTiptap({
+    type: 'doc', content: [{ type: 'heading', attrs: { level: 2 } }]
+  }));
+});

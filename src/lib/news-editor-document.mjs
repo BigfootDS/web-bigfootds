@@ -18,6 +18,8 @@ export function createTiptapNewsDocument(document) {
  * defaults. This function retains only the reviewed content semantics then
  * runs the same strict normaliser that protects public static rendering. It
  * rejects unknown editor nodes rather than silently storing a partial article.
+ * Tiptap omits content for blank paragraphs, but the service requires a
+ * non-empty inline array. A single space preserves that paragraph's layout.
  */
 export function createRichNewsDocumentFromTiptap(value) {
   if (!isRecord(value) || value.type !== 'doc' || !Array.isArray(value.content)) {
@@ -33,7 +35,7 @@ export function createRichNewsDocumentFromTiptap(value) {
 function convertTopLevelNode(value) {
   const type = readNodeType(value);
   switch (type) {
-    case 'paragraph': return { content: convertInlineNodes(value.content), type };
+    case 'paragraph': return convertParagraph(value);
     case 'heading': return {
       attrs: { level: readHeadingLevel(value.attrs) },
       content: convertInlineNodes(value.content),
@@ -70,10 +72,18 @@ function convertListChildren(value) {
   if (!Array.isArray(value)) throw new Error('The editor contains invalid nested content.');
   return value.map((entry) => {
     const type = readNodeType(entry);
-    if (type === 'paragraph') return { content: convertInlineNodes(entry.content), type };
+    if (type === 'paragraph') return convertParagraph(entry);
     if (type === 'bulletList' || type === 'orderedList') return convertList(entry, type);
     throw new Error('The editor contains invalid nested content.');
   });
+}
+
+function convertParagraph(value) {
+  const content = value.content;
+  if (content === undefined || (Array.isArray(content) && content.length === 0)) {
+    return { content: [{ text: ' ', type: 'text' }], type: 'paragraph' };
+  }
+  return { content: convertInlineNodes(content), type: 'paragraph' };
 }
 
 function convertInlineNodes(value) {

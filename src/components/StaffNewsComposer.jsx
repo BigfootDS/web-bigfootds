@@ -172,13 +172,20 @@ export default function StaffNewsComposer({ apiBaseUrl, authBaseUrl }) {
   }
 
   async function saveDraft() {
+    let contents;
+    try {
+      contents = draft.content.map((entry) => ({
+        ...entry,
+        document: createRichNewsDocumentFromTiptap(entry.document)
+      }));
+    } catch {
+      setStatus('Check the article content for unsupported formatting before saving.');
+      return;
+    }
     try {
       const body = createEditorialNewsPostInput({
         category: draft.category,
-        contents: draft.content.map((entry) => ({
-          ...entry,
-          document: createRichNewsDocumentFromTiptap(entry.document)
-        })),
+        contents,
         projectId: draft.projectId,
         tags: splitTags(draft.tags)
       });
@@ -194,7 +201,7 @@ export default function StaffNewsComposer({ apiBaseUrl, authBaseUrl }) {
       replaceDraft(saved, 'Draft saved.');
     } catch (error) {
       setStatus(error instanceof EditorialNewsApiError && error.kind === 'validation'
-        ? 'Check each locale, title, summary, metadata, and rich content before saving.'
+        ? 'Add article text or an image with alt text, and check each locale, title, summary, and metadata before saving.'
         : statusForError(error));
     }
   }

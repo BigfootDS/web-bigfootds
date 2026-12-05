@@ -92,6 +92,111 @@ test('updates the existing Tiptap instance when publication changes editability'
   await waitFor(() => expect(container.querySelector('.tiptap')?.getAttribute('contenteditable')).toBe('true'));
 });
 
+test('saves a real editor document with a trailing empty paragraph', async () => {
+  const postId = '0123456789abcdef01234567';
+  window.history.replaceState({}, '', `/admin/news/editor/?id=${postId}&locale=en-AU`);
+  window.localStorage.setItem(BROWSER_AUTH_SESSION_STORAGE_KEY, JSON.stringify({
+    accessToken: 'access.initial', refreshToken: 'refresh.current'
+  }));
+  let savedDraft;
+  vi.stubGlobal('fetch', vi.fn(async (input, init) => {
+    const url = new URL(input);
+    if (url.origin === authBaseUrl) return json({ accessToken: 'access.renewed', refreshToken: 'refresh.current' });
+    if (url.pathname.endsWith(`/news/${postId}`)) {
+      if (init.method === 'PUT') {
+        savedDraft = JSON.parse(init.body);
+        return json({ result: { ...draftPost(postId), content: savedDraft.content.map((entry) => ({ ...entry, body: 'Safe staff content.' })) } });
+      }
+      return json({ result: savedDraft === undefined ? draftPost(postId) : {
+        ...draftPost(postId), content: savedDraft.content.map((entry) => ({ ...entry, body: 'Safe staff content.' }))
+      } });
+    }
+    throw new Error(`Unexpected request ${url}`);
+  }));
+  const { container, unmount } = render(<StaffNewsComposer apiBaseUrl={newsBaseUrl} authBaseUrl={authBaseUrl} />);
+  await screen.findByRole('heading', { name: 'Edit News record' });
+  const editor = container.querySelector('.tiptap');
+  await waitFor(() => expect(editor?.querySelector('p')?.textContent).toBe('Safe staff content.'));
+  editor.focus();
+  const range = document.createRange();
+  range.selectNodeContents(editor.querySelector('p').firstChild);
+  range.collapse(false);
+  const selection = window.getSelection();
+  selection.removeAllRanges();
+  selection.addRange(range);
+  document.dispatchEvent(new Event('selectionchange'));
+  fireEvent.keyDown(editor, { key: 'Enter', code: 'Enter', keyCode: 13 });
+  await waitFor(() => expect(editor.querySelectorAll('p')).toHaveLength(2));
+  expect(editor.querySelectorAll('p')[1].textContent).toBe('');
+  fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
+  await screen.findByText('Draft saved.');
+  expect(savedDraft.content[0].document.content).toEqual([
+    { type: 'paragraph', content: [{ type: 'text', text: 'Safe staff content.' }] },
+    { type: 'paragraph', content: [{ type: 'text', text: ' ' }] }
+  ]);
+  unmount();
+  const reloaded = render(<StaffNewsComposer apiBaseUrl={newsBaseUrl} authBaseUrl={authBaseUrl} />);
+  await screen.findByRole('heading', { name: 'Edit News record' });
+  await waitFor(() => expect(reloaded.container.querySelectorAll('.tiptap p')).toHaveLength(2));
+  expect(reloaded.container.querySelectorAll('.tiptap p')[1].textContent.trim()).toBe('');
+  fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
+  await waitFor(() => expect(fetch.mock.calls.filter(([, init]) => init?.method === 'PUT')).toHaveLength(2));
+  expect(savedDraft.content[0].document.content[1]).toEqual({
+    type: 'paragraph', content: [{ type: 'text', text: ' ' }]
+  });
+});
+
+test('explains a blank article before making a News request', async () => {
+  window.history.replaceState({}, '', '/admin/news/editor/');
+  window.localStorage.setItem(BROWSER_AUTH_SESSION_STORAGE_KEY, JSON.stringify({
+    accessToken: 'access.initial', refreshToken: 'refresh.current'
+  }));
+  const fetch = vi.fn(async (input) => {
+    if (new URL(input).origin !== authBaseUrl) throw new Error('Blank drafts must not contact News.');
+    return json({ accessToken: 'access.renewed', refreshToken: 'refresh.current' });
+  });
+  vi.stubGlobal('fetch', fetch);
+  render(<StaffNewsComposer apiBaseUrl={newsBaseUrl} authBaseUrl={authBaseUrl} />);
+  await screen.findByRole('heading', { name: 'New News draft' });
+  fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Draft title' } });
+  fireEvent.change(screen.getByLabelText('Summary'), { target: { value: 'Draft summary' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
+  await screen.findByText('Add article text or an image with alt text, and check each locale, title, summary, and metadata before saving.');
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+test('reports unsupported editor formatting without calling it a service outage', async () => {
+  const postId = '0123456789abcdef01234567';
+  window.history.replaceState({}, '', `/admin/news/editor/?id=${postId}&locale=en-AU`);
+  window.localStorage.setItem(BROWSER_AUTH_SESSION_STORAGE_KEY, JSON.stringify({
+    accessToken: 'access.initial', refreshToken: 'refresh.current'
+  }));
+  const fetch = vi.fn(async (input, init) => {
+    const url = new URL(input);
+    if (url.origin === authBaseUrl) return json({ accessToken: 'access.renewed', refreshToken: 'refresh.current' });
+    if (url.pathname.endsWith(`/news/${postId}`) && init.method === 'GET') return json({ result: draftPost(postId) });
+    throw new Error('Unsupported editor content must not be sent to News.');
+  });
+  vi.stubGlobal('fetch', fetch);
+  const { container } = render(<StaffNewsComposer apiBaseUrl={newsBaseUrl} authBaseUrl={authBaseUrl} />);
+  await screen.findByRole('heading', { name: 'Edit News record' });
+  const editor = container.querySelector('.tiptap');
+  await waitFor(() => expect(editor?.querySelector('p')?.textContent).toBe('Safe staff content.'));
+  editor.focus();
+  const range = document.createRange();
+  range.selectNodeContents(editor.querySelector('p').firstChild);
+  range.collapse(false);
+  const selection = window.getSelection();
+  selection.removeAllRanges();
+  selection.addRange(range);
+  document.dispatchEvent(new Event('selectionchange'));
+  fireEvent.keyDown(editor, { key: 'Enter', code: 'Enter', keyCode: 13, shiftKey: true });
+  await waitFor(() => expect(editor.querySelector('br:not(.ProseMirror-trailingBreak)')).toBeTruthy());
+  fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
+  await screen.findByText('Check the article content for unsupported formatting before saving.');
+  expect(fetch.mock.calls.filter(([, init]) => init?.method === 'PUT')).toHaveLength(0);
+});
+
 test('uses a familiar grouped toolbar, link form, and same-document preview', async () => {
   const onChange = vi.fn();
   const onReady = vi.fn();

@@ -7,11 +7,11 @@ import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const articles = [
-  ['2024-12-29-website-overhaul', '6abc9266f576bac82f5f8fe3', '2024-12-29', 'Website Overhaul'],
-  ['2024-12-31-2024-year-in-review', '6abc934df576bac82f5f8fe5', '2024-12-31', '2024 Year In Review'],
-  ['2025-12-31-2025-year-in-review', '6abc93e9f576bac82f5f8fe6', '2025-12-31', '2025 Year In Review']
+  ['2024-12-29-website-overhaul', '6abc9266f576bac82f5f8fe3', '6b13a2ab6dbc48bdf20a9c2f', '2024-12-29', 'Website Overhaul'],
+  ['2024-12-31-2024-year-in-review', '6abc934df576bac82f5f8fe5', '6b13a3156dbc48bdf20a9c32', '2024-12-31', '2024 Year In Review'],
+  ['2025-12-31-2025-year-in-review', '6abc93e9f576bac82f5f8fe6', '6b13a3886dbc48bdf20a9c36', '2025-12-31', '2025 Year In Review']
 ];
-const posts = articles.map(([, id, date, title]) => ({ id, projectId: 'web-bigfootds',
+const posts = articles.map(([, , id, date, title]) => ({ id, projectId: 'web-bigfootds',
   category: 'news', tags: ['news'], publishAt: `${date}T12:00:00.000Z`,
   content: { locale: 'en-AU', title, summary: 'Fixture & summary', body: 'Public fixture article.' } }));
 
@@ -52,13 +52,15 @@ try {
   const exitCode = await new Promise((resolveExit, reject) => { build.once('error', reject); build.once('close', resolveExit); });
   assert.equal(exitCode, 0, `Fixture build failed:\n${output.slice(-12_000)}`);
   const feed = await readFile(resolve(root, 'dist/rss.xml'), 'utf8');
-  for (const [slug, id] of articles) {
-    const redirect = await readFile(resolve(root, `dist/news/${slug}/index.html`), 'utf8');
+  for (const [slug, previousId, id] of articles) {
     const article = await readFile(resolve(root, `dist/news/${id}/index.html`), 'utf8');
-    assert.ok(redirect.includes(`content="0; url=/news/${id}/"`), `Missing redirect for ${slug}`);
-    assert.ok(redirect.includes(`href="https://bigfootds.com/news/${id}/"`), `Missing canonical for ${slug}`);
-    assert.ok(redirect.includes('noindex, follow'));
-    assert.ok(!redirect.includes('Public fixture article.'), 'A legacy route retained article content');
+    for (const alias of [slug, previousId]) {
+      const redirect = await readFile(resolve(root, `dist/news/${alias}/index.html`), 'utf8');
+      assert.ok(redirect.includes(`content="0; url=/news/${id}/"`), `Missing redirect for ${alias}`);
+      assert.ok(redirect.includes(`href="https://bigfootds.com/news/${id}/"`), `Missing canonical for ${alias}`);
+      assert.ok(redirect.includes('noindex, follow'));
+      assert.ok(!redirect.includes('Public fixture article.'), 'A legacy route retained article content');
+    }
     assert.ok(article.includes('Public fixture article.'));
     assert.ok(feed.includes(`/news/${id}/`));
     assert.ok(!feed.includes(`/news/${slug}/`));

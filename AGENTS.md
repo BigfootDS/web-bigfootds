@@ -17,6 +17,16 @@ Guidance for AI coding agents working in this repository.
 - Add a focused Markdown guide only when the change introduces enduring behaviour that needs an explanation beyond code and JSDoc. Keep `README.md` as the entry point unless the repository already assigns another documentation role.
 - Documentation must describe the implementation that exists now, including relevant tests, commands, constraints, and user-visible behaviour. Use Australian English and real references for externally verifiable claims.
 
+## Wireframing and UI design
+
+Use [the screen index](docs/wireframes/README.md) and `docs/wireframes/BigfootDS-Main.epgz` for UI work. The editable Evolus Pencil file is the design source. PNGs are review copies.
+
+- Connect to `evolus-pencil` at `http://127.0.0.1:1919/mcp` using streamable HTTP. Check the active document, pages and affected shapes with `get_active_document`, `list_pages` and `get_page_content`. Confirm the file and any unsaved work before editing or switching documents.
+- Inspect available stencils with `list_collections` and `get_shape_definition`. Reuse components, spacing and styles. Keep controls and text independently editable. Preserve hand edits, annotations, page IDs and links. If the server is unavailable, report that before attempting design edits.
+- Give distinct layouts and important states their own pages. Label current behaviour and proposed ideas separately. Link the map, navigation and relevant actions to their destinations. Label handoffs to other sites explicitly. Use fictional examples and keep private data, credentials and access links out of designs and exports.
+- Use `render_preview` to check changes, including text fit, alignment and destinations. Save the native file in Pencil and verify it on disk. If saving requires the user, say which file still needs saving. Use `export_page` to refresh `docs/wireframes/previews/<ID>.png` for each changed page. Update the index and map when the page set changes.
+- Keep design-only tasks out of application source. Before implementing UI, check the relevant pages, annotations, approved task and service contracts against current behaviour. Flag discrepancies and report necessary deviations. A design question or planned page alone does not authorise implementation.
+
 ## Local skills
 
 - Use the copied local skills in `.agents/skills/` when their trigger applies:

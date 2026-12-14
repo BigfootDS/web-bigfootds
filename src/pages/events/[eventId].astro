@@ -1,89 +1,79 @@
 ---
-import BaseHead from '../../components/BaseHead.astro';
-import Footer from '../../components/Footer.astro';
-import Header from '../../components/Header.astro';
+import PublicPage from '../../layouts/PublicPage.astro';
+import Unavailable from '../../components/Unavailable.astro';
 import { getGeneratedPublicEvents } from '../../lib/public-events.mjs';
+import { getCollection } from 'astro:content';
 
 export async function getStaticPaths() {
 	const events = await getGeneratedPublicEvents();
-	return events.map((event) => ({ params: { eventId: event.id }, props: { event } }));
+	// Runs that start between builds can use the validated lookup route.
+	return [...events.map(({ id }) => ({ params: { eventId: id } })), { params: { eventId: 'current' } }];
 }
-
-const { event } = Astro.props;
-const formatDate = new Intl.DateTimeFormat('en-AU', {
-	dateStyle: 'long',
-	timeStyle: 'short',
-	timeZone: 'UTC'
-});
+const projects = await getCollection('projectPages');
 ---
-
-<!doctype html>
-<html lang="en">
-	<head>
-		<BaseHead title={event.title} description={event.summary} />
-	</head>
-	<body>
-		<Header />
-		<main>
-			<a href="/events/">← All events</a>
-			<article id="event-detail" data-event-id={event.id}>
-				<h1>{event.title}</h1>
-				<p>{event.summary}</p>
-				<dl>
-					<div><dt>Project</dt><dd>{event.projectId}</dd></div>
-					<div><dt>Starts</dt><dd>{formatDate.format(new Date(event.startsAt))} UTC</dd></div>
-					{event.endsAt !== undefined && <div><dt>Ends</dt><dd>{formatDate.format(new Date(event.endsAt))} UTC</dd></div>}
-				</dl>
-				{event.tags.length > 0 && <p aria-label="Event tags">{event.tags.map((tag) => <span class="event-tag">#{tag}</span>)}</p>}
-			</article>
-			<p id="event-unavailable" hidden role="status">This event is not currently available.</p>
-			<noscript><p>This page was published from the latest Event snapshot. Turn on JavaScript to confirm it is still active.</p></noscript>
-		</main>
-		<Footer />
-	</body>
-</html>
-
+<PublicPage title="Event" description="Check the current availability of a BigfootDS Event.">
+	{Astro.params.eventId === 'current' && <meta name="robots" content="noindex" slot="head" />}
+	<div id="event-lookup" data-event-id={Astro.params.eventId} data-projects={JSON.stringify(projects.map(({ id, data }) => [id, data.title]))}>
+		<p role="status" id="event-loading" hidden>Checking availability…</p>
+		<article id="event-detail" hidden>
+			<h1></h1>
+			<div id="event-dates"></div>
+			<p class="running">Running now</p>
+			<p class="meta"></p>
+			<p id="event-summary"></p>
+			<a href="/events/">Back to Events</a>
+		</article>
+		<div id="event-unavailable"><Unavailable /></div>
+		<noscript><p>JavaScript is needed to check whether this Event is still public.</p></noscript>
+	</div>
+</PublicPage>
 <script>
-	import { resolvePublicEventAvailability } from '../../lib/event-detail-availability.mjs';
+	import { fetchCurrentEvent } from '../../lib/event-detail-availability.mjs';
+	import { eventDates } from '../../lib/public-time.mjs';
+	const root = document.getElementById('event-lookup')!;
+	const id = root.dataset.eventId;
+	const eventId = id === 'current' ? new URLSearchParams(location.search).get('id') : id;
+	const projects = new Map<string, string>(JSON.parse(root.dataset.projects!));
+	const loading = document.getElementById('event-loading')!;
+	const detail = document.getElementById('event-detail')!;
+	const unavailable = document.getElementById('event-unavailable')!;
+	const fallbackTitle = document.title;
+	let controller: AbortController;
 
-	const detail = document.querySelector<HTMLElement>('#event-detail');
-	const unavailable = document.querySelector<HTMLElement>('#event-unavailable');
-	const eventId = detail?.dataset.eventId;
-	const apiBaseUrl = import.meta.env.PUBLIC_MS_LIVEOPSCONFIG_BASE_URL;
-
-	if (detail !== null && unavailable !== null && eventId !== undefined) {
-		void (async () => {
-			const availability = await resolvePublicEventAvailability({ apiBaseUrl, eventId });
-			if (availability === 'unavailable') {
-				detail.hidden = true;
-				unavailable.hidden = false;
-				return;
-			}
-
-			if (availability === 'unconfirmed') {
-				unavailable.textContent = 'This Event was published in the latest snapshot, but its current availability could not be confirmed.';
-				unavailable.hidden = false;
-			}
-		})();
+	async function confirmEvent() {
+		controller?.abort();
+		controller = new AbortController();
+		const signal = controller.signal;
+		document.title = fallbackTitle;
+		detail.hidden = true;
+		loading.hidden = false;
+		unavailable.hidden = true;
+		const result = await fetchCurrentEvent({
+			apiBaseUrl: import.meta.env.PUBLIC_MS_LIVEOPSCONFIG_BASE_URL, eventId: eventId ?? '', signal
+		});
+		if (signal.aborted) return;
+		loading.hidden = true;
+		if (result.status !== 'available') {
+			unavailable.hidden = false;
+			return;
+		}
+		const event = result.event;
+		document.title = event.title + ' | BigfootDS';
+		detail.querySelector('h1')!.textContent = event.title;
+		document.getElementById('event-dates')!.replaceChildren(eventDates(event));
+		detail.querySelector('.meta')!.textContent = [projects.get(event.projectId) ?? event.projectId, ...event.tags].join(' · ');
+		document.getElementById('event-summary')!.textContent = event.summary;
+		detail.hidden = false;
 	}
+	window.addEventListener('pagehide', () => {
+		controller.abort();
+		detail.hidden = true;
+	});
+	window.addEventListener('pageshow', event => { if (event.persisted) void confirmEvent(); });
+	void confirmEvent();
 </script>
-
 <style>
-	dl {
-		display: grid;
-		gap: 0.75rem;
-	}
-
-	dt {
-		font-weight: bold;
-	}
-
-	dd {
-		margin: 0;
-	}
-
-	.event-tag {
-		display: inline-block;
-		margin-right: 0.5rem;
-	}
+	#event-lookup { max-width: 50rem; margin-inline: auto; }
+	#event-dates { color: var(--gray); line-height: 2; }
+	.running { background: #0a3938; padding: .75rem 1rem; margin-top: 1rem; border-radius: .5rem; font-weight: bold; }
 </style>

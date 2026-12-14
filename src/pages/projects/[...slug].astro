@@ -16,6 +16,22 @@ const post = Astro.props;
 const { Content } = await render(post);
 ---
 
-<BlogPost {...post.data}>
+<BlogPost {...post.data} tags={post.data.purpose}>
 	<Content />
+	<aside id="quick-info" class="panel" slot="links">
+		<h2>Quick links</h2>
+		<p>{post.data.purpose}</p>
+		{post.data.links.map(({ label, href }) => (
+			<a class:list={{ button: label === 'Steam store', primary: label === 'Steam store' }} href={href}>{label} ↗</a>
+		))}
+		{post.data.section === 'Games' && <a href={'/events/?project=' + post.id}>Related Events</a>}
+		<a href={'/news/?project=' + post.id}>Related News</a>
+		<a href="https://support.bigfootds.com/" referrerpolicy="no-referrer">Get help ↗</a>
+		<a href="/projects/">All projects</a>
+	</aside>
 </BlogPost>
+<style>
+	aside { scroll-margin-top: 12rem; align-self: start; }
+	aside a { display: block; padding-block: .45rem; }
+	@media (width < 46rem) { aside { grid-row: 1; } }
+</style>

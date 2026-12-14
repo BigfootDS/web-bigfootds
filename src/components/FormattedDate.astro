@@ -1,17 +1,13 @@
 ---
-interface Props {
-	date: Date;
-}
-
-const { date } = Astro.props;
+import { calendarDate, instantLabels } from '../lib/public-time.mjs';
+interface Props { date: Date; instant?: boolean }
+const { date, instant = false } = Astro.props;
+const iso = date.toISOString();
 ---
-
-<time datetime={date.toISOString()}>
-	{
-		date.toLocaleDateString('en-us', {
-			year: 'numeric',
-			month: 'short',
-			day: 'numeric',
-		})
-	}
-</time>
+{instant
+	? <time data-instant datetime={iso}>{instantLabels(date).utc}</time>
+	: <time datetime={iso.slice(0, 10)}>{calendarDate(date)}</time>}
+<script>
+	import { localiseTime } from '../lib/public-time.mjs';
+	document.querySelectorAll('time[data-instant]').forEach(localiseTime);
+</script>

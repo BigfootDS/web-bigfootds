@@ -16,14 +16,16 @@ const stableIdentifierPattern = /^[a-z][a-z0-9._-]{0,79}$/;
  * being forwarded to the public service as arbitrary request input.
  *
  * @param {URLSearchParams} searchParams - Query string from the public events page.
- * @returns {{ project?: string, q?: string, tag?: string }} Valid filter state.
+ * @returns {{ month?: string, project?: string, q?: string, tag?: string }} Valid filter state.
  */
 export function readLiveOpsFilters(searchParams) {
+  const month = normaliseMonth(searchParams.get('month'));
   const q = normaliseQuery(searchParams.get('q'));
   const project = normaliseStableIdentifier(searchParams.get('project'));
   const tag = normaliseStableIdentifier(searchParams.get('tag'));
 
   return {
+    ...(month === undefined ? {} : { month }),
     ...(q === undefined ? {} : { q }),
     ...(project === undefined ? {} : { project }),
     ...(tag === undefined ? {} : { tag })
@@ -50,7 +52,7 @@ export function readLiveOpsCursor(searchParams) {
  * Serialises filters in a stable order, avoiding browser-only state that a
  * visitor cannot copy, revisit, or send to another player.
  *
- * @param {{ project?: string, q?: string, tag?: string }} filters - Filter state.
+ * @param {{ month?: string, project?: string, q?: string, tag?: string }} filters - Filter state.
  * @param {string | undefined} [cursor] - Opaque continuation cursor from the service.
  * @returns {URLSearchParams} Canonical URL parameters for `/events/`.
  */
@@ -60,6 +62,8 @@ export function serialiseLiveOpsFilters(filters, cursor = undefined) {
   const project = normaliseStableIdentifier(filters.project ?? null);
   const tag = normaliseStableIdentifier(filters.tag ?? null);
 
+  const month = normaliseMonth(filters.month);
+  if (month) parameters.set('month', month);
   if (q !== undefined) parameters.set('q', q);
   if (project !== undefined) parameters.set('project', project);
   if (tag !== undefined) parameters.set('tag', tag);
@@ -77,7 +81,7 @@ export function serialiseLiveOpsFilters(filters, cursor = undefined) {
  * into each visitor request.
  *
  * @param {string | undefined} publicApiBaseUrl - Derived `PUBLIC_MS_LIVEOPSCONFIG_BASE_URL` browser-build value.
- * @param {{ project?: string, q?: string, tag?: string }} filters - Valid filter state.
+ * @param {{ month?: string, project?: string, q?: string, tag?: string }} filters - Valid filter state.
  * @param {string | undefined} [cursor] - Opaque continuation cursor.
  * @returns {URL} Service URL for the public events endpoint.
  * @throws {Error} When the public API origin is absent or unsafe.
@@ -86,6 +90,8 @@ export function createLiveOpsCatalogueUrl(publicApiBaseUrl, filters, cursor = un
   const origin = readPublicApiOrigin(publicApiBaseUrl);
   const url = new URL('/api/v1/events', origin);
   const parameters = serialiseLiveOpsFilters(filters, cursor);
+  // The API has no month filter. Interpret dates in the reader's local zone.
+  parameters.delete('month');
   parameters.set('limit', String(LIVE_OPS_PAGE_SIZE));
   url.search = parameters;
   return url;
@@ -301,4 +307,17 @@ function normaliseStableIdentifier(value) {
 
 function isRecord(value) {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function normaliseMonth(value) {
+  return typeof value === 'string' && /^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(value) ? value : undefined;
+}
+
+/** A run that ends at the start of the month no longer overlaps it. */
+export function overlapsMonth(item, month) {
+  if (!normaliseMonth(month)) return true;
+  const [year, number] = month.split('-').map(Number);
+  const start = new Date(year, number - 1, 1).getTime();
+  const end = new Date(year, number, 1).getTime();
+  return Date.parse(item.startsAt) < end && (!item.endsAt || Date.parse(item.endsAt) > start);
 }

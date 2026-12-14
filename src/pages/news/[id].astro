@@ -1,7 +1,8 @@
 ---
 import BlogPost from '../../layouts/BlogPost.astro';
 import RichNewsContent from '../../components/RichNewsContent.astro';
-import { getGeneratedPublicNewsSnapshot } from '../../lib/public-news.mjs';
+import { getCollection } from 'astro:content';
+import { newsCover, getGeneratedPublicNewsSnapshot } from '../../lib/public-news.mjs';
 
 export async function getStaticPaths() {
 	const snapshot = await getGeneratedPublicNewsSnapshot();
@@ -13,36 +14,26 @@ export async function getStaticPaths() {
 }
 
 const { mediaDeliveryBaseUrl, post } = Astro.props;
+const project = (await getCollection('projectPages')).find(entry => entry.id === post.projectId);
+const tags = [...new Set([project?.data.title ?? post.projectId, post.category, ...post.tags])];
 ---
 
 <BlogPost
 	isNewsArticle={true}
+	heroImage={newsCover(post, mediaDeliveryBaseUrl)}
+	tags={tags.join(' · ')}
 	title={post.content.title}
 	description={post.content.summary}
 	pubDate={new Date(post.publishAt)}
 >
-	<p class="news-source">Published from MS-News source <code>{post.id}</code> in {post.content.locale}.</p>
-	<p class="news-tags">{post.tags.map((tag) => <span>#{tag}</span>)}</p>
 	{post.content.document === undefined ? (
 		<div class="news-body">{post.content.body}</div>
 	) : (
 		<RichNewsContent document={post.content.document} mediaDeliveryBaseUrl={mediaDeliveryBaseUrl} />
 	)}
+
+	<nav class="actions" aria-label="Related pages">
+		{project && <a href={'/projects/' + project.id + '/'}>See {project.data.title}</a>}
+		<a href="/news/">All News</a>
+	</nav>
 </BlogPost>
-
-<style>
-	.news-source,
-	.news-tags {
-		font-size: 0.85em;
-	}
-
-	.news-tags {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 0.5rem;
-	}
-
-	.news-body {
-		white-space: pre-wrap;
-	}
-</style>

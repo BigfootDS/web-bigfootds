@@ -1,32 +1,9 @@
----
-import SocialLinks from "./SocialLinks.astro";
-
-const today = new Date();
----
-
-<footer>
-	&copy; {today.getFullYear()} BigfootDS PTY LTD, ABN 65 665 377 015. All rights reserved.
-	<SocialLinks />
-	<a href="/contact">Contact us</a>
+<footer class="site-footer">
+	<small>© {new Date().getFullYear()} BigfootDS PTY LTD<br />ABN 65 665 377 015</small>
+	<nav aria-label="Footer">
+		<a href="/contact/">Contact</a>
+		<a href="/sitemap/">Sitemap</a>
+		<a href="/policies/">Policies</a>
+		<a href="https://support.bigfootds.com/" referrerpolicy="no-referrer">Get support ↗</a>
+	</nav>
 </footer>
-<style>
-	footer {
-		padding: 2em 1em 6em 1em;
-		background: linear-gradient(var(--gray-gradient)) no-repeat;
-		color: rgb(var(--gray));
-		text-align: center;
-	}
-	.social-links {
-		display: flex;
-		justify-content: center;
-		gap: 1em;
-		margin-top: 1em;
-	}
-	.social-links a {
-		text-decoration: none;
-		color: rgb(var(--gray));
-	}
-	.social-links a:hover {
-		color: rgb(var(--gray-dark));
-	}
-</style>

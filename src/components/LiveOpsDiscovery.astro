@@ -1,38 +1,56 @@
 ---
+import { getCollection } from 'astro:content';
+import { getGeneratedPublicEvents } from '../lib/public-events.mjs';
+const projects = await getCollection('projectPages');
+const paths = (await getGeneratedPublicEvents()).map(event => event.id);
 ---
 
 <section class="live-ops-discovery" aria-labelledby="events-heading">
-	<h1 id="events-heading">Events</h1>
-	<p>Browse current BigfootDS events. Only project-approved public event summaries appear here.</p>
-
-	<form id="live-ops-filters" action="/events/" method="get">
+	<div class="section-heading">
+		<h1 id="events-heading">Events</h1>
+		<div class="actions">
+			<strong>Current Events</strong>
+			<button data-search type="button" hidden>Search +</button>
+		</div>
+	</div>
+	<form hidden class="filters panel" id="live-ops-filters" action="/events/" method="get">
 		<div class="filter-field filter-field-wide">
 			<label for="live-ops-query">Search titles and summaries</label>
 			<input id="live-ops-query" name="q" type="search" maxlength="100" autocomplete="off" />
 		</div>
 		<div class="filter-field">
 			<label for="live-ops-project">Project</label>
-			<input id="live-ops-project" name="project" type="search" inputmode="text" maxlength="80" autocapitalize="none" autocomplete="off" pattern="[a-z][a-z0-9._-]{0,79}" />
+			<input id="live-ops-project" list="event-projects" name="project" type="search" inputmode="text" maxlength="80" autocapitalize="none" autocomplete="off" pattern="[a-z][a-z0-9._-]{0,79}" />
 		</div>
 		<div class="filter-field">
 			<label for="live-ops-tag">Tag</label>
 			<input id="live-ops-tag" name="tag" type="search" inputmode="text" maxlength="80" autocapitalize="none" autocomplete="off" pattern="[a-z][a-z0-9._-]{0,79}" />
 		</div>
+		<datalist id="event-projects">
+			{projects.map(({ id, data }) => <option value={id} label={data.title} />)}
+		</datalist>
+		<div class="filter-field">
+			<label for="live-ops-month">Dates</label>
+			<input id="live-ops-month" name="month" type="month" />
+		</div>
 		<div class="filter-actions">
 			<button type="submit">Apply filters</button>
-			<a href="/events/" id="live-ops-clear-filters">Clear filters</a>
+			<button type="button" data-close>Close filters</button>
 		</div>
 	</form>
+	<div class="chips actions"><a href="/events/" id="live-ops-clear-filters" hidden>Clear all</a></div>
 
-	<p id="live-ops-status" aria-live="polite"></p>
+	<p id="live-ops-status" class="sr-only" aria-live="polite"></p>
 	<p id="live-ops-empty-state" hidden>No current events match those filters.</p>
 	<p id="live-ops-unavailable-state" hidden>Events are not available right now. Please try again later.</p>
-	<ul id="live-ops-results" aria-live="polite"></ul>
+	<ul class="cards" id="live-ops-results" data-paths={paths.join(" ")} aria-live="polite"></ul>
 	<button id="live-ops-next-page" type="button" hidden>Next page</button>
 	<noscript><p>Events can change at any time, so this page needs JavaScript to load current public summaries.</p></noscript>
 </section>
 
 <script>
+	import { filterPanel } from '../lib/filter-panel';
+	import { eventDates } from '../lib/public-time.mjs';
 	import {
 		createLiveOpsCatalogueUrl,
 		createLatestLiveOpsRequestCoordinator,
@@ -40,19 +58,12 @@
 		readLiveOpsCursor,
 		readLiveOpsFilters,
 		readPublicLiveOpsCatalogue,
+		overlapsMonth,
 		serialiseLiveOpsFilters
 	} from '../lib/liveops-discovery.mjs';
 
-	type LiveOpsFilters = { project?: string; q?: string; tag?: string };
-	type PublicLiveOpsItem = {
-		endsAt?: string;
-		id: string;
-		projectId: string;
-		startsAt: string;
-		summary: string;
-		tags: readonly string[];
-		title: string;
-	};
+	type LiveOpsFilters = ReturnType<typeof readLiveOpsFilters>;
+	type PublicLiveOpsItem = import('../lib/liveops-discovery.mjs').PublicLiveOpsItem;
 
 	const apiBaseUrl = import.meta.env.PUBLIC_MS_LIVEOPSCONFIG_BASE_URL;
 	const requestCoordinator = createLatestLiveOpsRequestCoordinator();
@@ -67,6 +78,7 @@
 	}
 
 	const form = requireElement<HTMLFormElement>('#live-ops-filters');
+	const month = requireElement<HTMLInputElement>('#live-ops-month');
 	const query = requireElement<HTMLInputElement>('#live-ops-query');
 	const project = requireElement<HTMLInputElement>('#live-ops-project');
 	const tag = requireElement<HTMLInputElement>('#live-ops-tag');
@@ -75,6 +87,8 @@
 	const emptyState = requireElement<HTMLElement>('#live-ops-empty-state');
 	const unavailableState = requireElement<HTMLElement>('#live-ops-unavailable-state');
 	const results = requireElement<HTMLUListElement>('#live-ops-results');
+	const routes = new Set(results.dataset.paths?.split(' '));
+	const projectNames = new Map([...document.querySelectorAll<HTMLOptionElement>('#event-projects option')].map(option => [option.value, option.label]));
 	const nextPage = requireElement<HTMLButtonElement>('#live-ops-next-page');
 
 	function filtersFromLocation(): LiveOpsFilters {
@@ -86,6 +100,7 @@
 	}
 
 	function writeForm(filters: LiveOpsFilters) {
+		month.value = filters.month ?? '';
 		query.value = filters.q ?? '';
 		project.value = filters.project ?? '';
 		tag.value = filters.tag ?? '';
@@ -113,31 +128,24 @@
 			const metadata = document.createElement('p');
 			const tags = document.createElement('p');
 
-			titleLink.href = `/events/${encodeURIComponent(item.id)}/`;
+			titleLink.href = routes.has(item.id) ? `/events/${item.id}/` : `/events/current/?id=${item.id}`;
 			titleLink.textContent = item.title;
 			title.append(titleLink);
 			summary.textContent = item.summary;
-			metadata.className = 'live-ops-meta';
-			metadata.textContent = `${item.projectId} · active from ${formatDate(item.startsAt)}${item.endsAt === undefined ? '' : ` to ${formatDate(item.endsAt)}`}`;
-			tags.className = 'live-ops-tags';
+			article.className = 'card event-card';
+			metadata.className = 'meta';
+			metadata.textContent = projectNames.get(item.projectId) ?? item.projectId;
+			tags.className = 'actions';
 			for (const itemTag of item.tags) {
 				const tagLabel = document.createElement('span');
 				tagLabel.textContent = `#${itemTag}`;
 				tags.append(tagLabel);
 			}
 
-			article.append(title, summary, metadata, tags);
+			article.append(metadata, title, eventDates(item), summary, tags);
 			listItem.append(article);
 			return listItem;
 		}));
-	}
-
-	function formatDate(value: string): string {
-		return new Intl.DateTimeFormat('en-AU', {
-			dateStyle: 'medium',
-			timeStyle: 'short',
-			timeZone: 'UTC'
-		}).format(new Date(value));
 	}
 
 	async function load(filters: LiveOpsFilters, cursor: string | undefined) {
@@ -146,7 +154,7 @@
 		const controller = new AbortController();
 		requestController = controller;
 		writeForm(filters);
-		clear.hidden = serialiseLiveOpsFilters(filters).size === 0;
+		chips(serialiseLiveOpsFilters(filters));
 		nextCursor = undefined;
 		status.textContent = 'Loading current events…';
 		results.replaceChildren();
@@ -164,10 +172,12 @@
 			if (!isCurrentRequest()) return;
 			const catalogue = readPublicLiveOpsCatalogue(responseBody);
 			nextCursor = catalogue.nextCursor;
-			renderItems(catalogue.items);
-			emptyState.hidden = catalogue.items.length !== 0;
+			const items = catalogue.items.filter(item => overlapsMonth(item, filters.month));
+			renderItems(items);
+			emptyState.hidden = items.length !== 0;
 			nextPage.hidden = catalogue.nextCursor === undefined;
-			status.textContent = `Showing ${catalogue.items.length} current ${catalogue.items.length === 1 ? 'event' : 'events'}.`;
+			emptyState.textContent = nextCursor ? 'No matches on this page. Try the next page.' : 'No current events match those filters.';
+			status.textContent = `Showing ${items.length} current ${items.length === 1 ? 'event' : 'events'}.`;
 		} catch (error) {
 			if (!isCurrentRequest() || (error instanceof DOMException && error.name === 'AbortError')) return;
 			setAvailability(true);
@@ -175,9 +185,15 @@
 		}
 	}
 
+	const chips = filterPanel(form, clear, (params) => {
+		const filters = readLiveOpsFilters(params);
+		updateUrl(filters, undefined);
+		void load(filters, undefined);
+	});
 	form.addEventListener('submit', (event) => {
 		event.preventDefault();
 		const filters = readLiveOpsFilters(new URLSearchParams({
+			month: month.value,
 			project: project.value,
 			q: query.value,
 			tag: tag.value
@@ -207,79 +223,3 @@
 
 	void load(filtersFromLocation(), cursorFromLocation());
 </script>
-
-<style>
-	.live-ops-discovery {
-		max-width: 960px;
-		margin: 0 auto;
-	}
-
-	form {
-		display: grid;
-		grid-template-columns: repeat(4, minmax(0, 1fr));
-		gap: 1rem;
-		padding: 1rem;
-		border: 1px solid var(--theme-700);
-		border-radius: 0.5rem;
-	}
-
-	.filter-field {
-		display: grid;
-		gap: 0.25rem;
-	}
-
-	.filter-field-wide {
-		grid-column: span 2;
-	}
-
-	input,
-	select,
-	button {
-		min-height: 2.5rem;
-		font: inherit;
-	}
-
-	.filter-actions {
-		display: flex;
-		align-items: end;
-		gap: 1rem;
-		grid-column: span 2;
-	}
-
-	#live-ops-results {
-		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-		gap: 1rem;
-		padding: 0;
-		list-style: none;
-	}
-
-	#live-ops-results article {
-		height: 100%;
-		padding: 1rem;
-		border: 1px solid var(--theme-700);
-		border-radius: 0.5rem;
-	}
-
-	.live-ops-meta,
-	.live-ops-tags {
-		font-size: 0.85em;
-	}
-
-	.live-ops-tags {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 0.5rem;
-	}
-
-	@media (max-width: 720px) {
-		form {
-			grid-template-columns: 1fr;
-		}
-
-		.filter-field-wide,
-		.filter-actions {
-			grid-column: auto;
-		}
-	}
-</style>

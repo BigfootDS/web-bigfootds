@@ -11,14 +11,6 @@
 	grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr));
 }
 
-.news-image-gallery--carousel .news-image-gallery__items {
-	grid-auto-columns: minmax(min(22rem, 86vw), 1fr);
-	grid-auto-flow: column;
-	grid-template-columns: none;
-	overflow-x: auto;
-	scroll-snap-type: x mandatory;
-}
-
 .news-image-gallery__item {
 	margin: 0;
 	scroll-snap-align: start;
@@ -38,4 +30,11 @@
 .news-image-gallery__item figcaption {
 	font-size: 0.9rem;
 	margin-top: 0.5rem;
+}
+
+.news-image-gallery .actions { justify-content: space-between; margin-top: .75rem; gap: .4rem; }
+.news-image-gallery__item img { border-radius: .6rem; }
+.news-image-gallery--carousel img { max-height: 46vh; object-fit: contain; background: var(--theme-950); }
+@media (width < 30rem) {
+	.news-image-gallery .actions button { padding-inline: .45rem; font-size: .9rem; }
 }

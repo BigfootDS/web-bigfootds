@@ -1,18 +1,19 @@
 ---
 title: 'Unity Semver Updater'
 description: "A NodeJS tool that updates a Unity project's version to a specified format, typically semantic versioning."
-pubDate: 'Jul 10 2024'
-updatedDate: 'Aug 27 2026'
+pubDate: '2024-07-10'
+updatedDate: '2026-08-27'
 heroImage: 'https://opengraph.githubassets.com/1/BigfootDS/pkg-unity-semver-updater'
+section: 'Libraries and packages'
+purpose: 'Unity · Versioning'
+links:
+  - label: 'GitHub'
+    href: 'https://github.com/BigfootDS/pkg-unity-semver-updater'
+  - label: 'npm'
+    href: 'https://www.npmjs.com/package/@bigfootds/unity-semver-updater'
 ---
 
 Unity Semver Updater is a NodeJS tool to update a Unity project's version to a specified format - typically the semver format.
-
-## Quick Info
-
-- [GitHub Repository.](https://github.com/BigfootDS/pkg-unity-semver-updater)
-- [NPM Package Webpage.](https://www.npmjs.com/package/@bigfootds/unity-semver-updater)
-
 
 ## The what
 

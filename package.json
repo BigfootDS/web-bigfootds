@@ -29,6 +29,7 @@
     "@astrojs/react": "^6.0.5",
     "@astrojs/rss": "^4.0.19",
     "@astrojs/sitemap": "^3.7.4",
+    "@fontsource-variable/roboto": "^5.3.1",
     "@iconify-json/simple-icons": "^1.2.16",
     "@tiptap/core": "^3.31.3",
     "@tiptap/extension-link": "^3.31.3",

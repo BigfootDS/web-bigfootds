@@ -1,16 +1,18 @@
 ---
 title: 'NodeJS Semver Updater'
 description: 'Update a NodeJS project’s version values from NodeJS.'
-pubDate: 'Aug 21 2026'
+pubDate: '2026-08-21'
 heroImage: 'https://opengraph.githubassets.com/1/BigfootDS/pkg-nodejs-semver-updater'
+section: 'Libraries and packages'
+purpose: 'Node.js · Versioning'
+links:
+  - label: 'npm'
+    href: 'https://www.npmjs.com/package/@bigfootds/nodejs-semver-updater'
+  - label: 'GitHub'
+    href: 'https://github.com/BigfootDS/pkg-nodejs-semver-updater'
 ---
 
 NodeJS Semver Updater is an open-source npm package for updating a NodeJS project’s version values as part of a repeatable release workflow.
-
-## Quick Info
-
-- [View the package on npm](https://www.npmjs.com/package/@bigfootds/nodejs-semver-updater)
-- [View the source on GitHub](https://github.com/BigfootDS/pkg-nodejs-semver-updater)
 
 ## What it provides
 

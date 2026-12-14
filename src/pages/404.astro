@@ -1,0 +1,8 @@
+---
+import PublicPage from '../layouts/PublicPage.astro';
+import Unavailable from '../components/Unavailable.astro';
+---
+<PublicPage title="Page unavailable" description="Check the address or try the BigfootDS sitemap.">
+	<meta slot="head" name="robots" content="noindex" />
+	<Unavailable />
+</PublicPage>

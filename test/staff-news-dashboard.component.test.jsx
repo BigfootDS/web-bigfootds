@@ -115,8 +115,11 @@ test('saves a real editor document with a trailing empty paragraph', async () =>
   }));
   const { container, unmount } = render(<StaffNewsComposer apiBaseUrl={newsBaseUrl} authBaseUrl={authBaseUrl} />);
   await screen.findByRole('heading', { name: 'Edit News record' });
-  const editor = container.querySelector('.tiptap');
-  await waitFor(() => expect(editor?.querySelector('p')?.textContent).toBe('Safe staff content.'));
+  const editor = await waitFor(() => {
+    const current = container.querySelector('.tiptap');
+    expect(current?.querySelector('p')?.textContent).toBe('Safe staff content.');
+    return current;
+  });
   editor.focus();
   const range = document.createRange();
   range.selectNodeContents(editor.querySelector('p').firstChild);

@@ -1,0 +1,16 @@
+---
+import { newsCover } from '../lib/public-news.mjs';
+import Card from './Card.astro';
+import FormattedDate from './FormattedDate.astro';
+
+interface Props {
+	post: import('../../scripts/news-publication.mjs').PublicNewsPost;
+	media: string;
+	heading?: 'h2' | 'h3';
+}
+const { post, media, heading } = Astro.props;
+---
+<Card href={'/news/' + post.id + '/'} title={post.content.title} description={post.content.summary}
+	image={newsCover(post, media)} heading={heading}>
+	<FormattedDate date={new Date(post.publishAt)} instant />
+</Card>

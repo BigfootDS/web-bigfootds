@@ -1,13 +1,11 @@
 ---
-import Layout from "../../layouts/BlogPost.astro";
-import aboutHeader from "../../assets/images/headers/AstroAboutHeader.png";
+import Layout from "../../layouts/Policy.astro";
 import privacyNoticeMarkup from "../../assets/policies/nothing-collected.html?raw";
 ---
 
 <Layout
 	title="'Nothing Collected' Privacy Policy"
 	description="Handy privacy policy about how we aren't collecting any data about you or your usage of our websites, games, or apps."
-	heroImage={aboutHeader.src}
 >
 	<Fragment set:html={privacyNoticeMarkup} />
 </Layout>

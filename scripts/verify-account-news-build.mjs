@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
+import { JSDOM } from 'jsdom';
 import { spawn } from 'node:child_process';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,6 +16,27 @@ const posts = articles.map(([, , id, date, title]) => ({ id, projectId: 'web-big
   category: 'news', tags: ['news'], publishAt: `${date}T12:00:00.000Z`,
   content: { locale: 'en-AU', title, summary: 'Fixture & summary', body: 'Public fixture article.' } }));
 
+const run = {
+  id: 'evt_0123456789abcdef0123456789abcdef', projectId: 'thebestestbeehive',
+  title: 'Fixture festival', summary: 'Do not publish a stale summary.', tags: ['garden'],
+  startsAt: '2026-12-11T22:00:00.000Z', endsAt: '2026-12-19T22:00:00.000Z'
+};
+const gallery = ['0123456789abcdef0123456789abcdef', 'fedcba9876543210fedcba9876543210']
+  .map((id, i) => ({ type: 'image', attrs: { assetId: 'nma_' + id, alt: 'Garden ' + i, caption: 'View ' + i } }));
+const story = {
+  ...posts[0], projectId: run.projectId, id: '6b13a2ab6dbc48bdf20a9c30', publishAt: run.startsAt,
+  tags: ['garden'], content: {
+    ...posts[0].content, title: 'A new garden', document: {
+      type: 'doc', format: 'tiptap-json-v1', content: [
+        { type: 'paragraph', content: [{ type: 'text', text: 'A walk around the garden.' }] },
+        { type: 'imageGallery', attrs: { layout: 'carousel' }, content: gallery }
+      ]
+    }
+  }
+};
+posts.push(story, { ...posts[1], id: '6b13a2ab6dbc48bdf20a9c31', publishAt: '2026-01-01T00:00:00.000Z',
+  content: { ...posts[1].content, title: 'Studio update' } });
+
 // Only public build reads are implemented. An accidental build-time account or
 // editorial request fails rather than reaching any real service or provider.
 const requests = [];
@@ -24,7 +46,7 @@ const server = createServer((request, response) => {
   if (request.url?.startsWith('/api/v1/news?')) {
     response.end(JSON.stringify({ results: posts, pagination: {} }));
   } else if (request.url?.startsWith('/api/v1/events?')) {
-    response.end(JSON.stringify({ items: [] }));
+    response.end(JSON.stringify({ items: [run] }));
   } else {
     response.statusCode = 404;
     response.end('{}');
@@ -51,6 +73,42 @@ try {
   build.stderr.on('data', (chunk) => { output += chunk; });
   const exitCode = await new Promise((resolveExit, reject) => { build.once('error', reject); build.once('close', resolveExit); });
   assert.equal(exitCode, 0, `Fixture build failed:\n${output.slice(-12_000)}`);
+  const page = async (route) => new JSDOM(await readFile(resolve(root, 'dist', route, 'index.html'), 'utf8')).window.document;
+  const home = await page('');
+  assert.equal(home.querySelectorAll('main .card').length, 6);
+  assert.deepEqual([...home.querySelectorAll('main a[href^="/projects/"]:not([href*="#"])')].map(link => link.textContent),
+    ['Planet Protector VR', 'Godmaker: Patrons & Prophets', 'The Bestest Beehive']);
+  assert.ok(home.querySelector('header a[href="/events/"]'));
+  assert.ok(home.querySelector('a[href="/sitemap/"]'));
+  assert.equal((await page('news')).querySelectorAll('[data-news-id]').length, 5, 'No-script readers get every story');
+  const garden = await page('news/' + story.id);
+  assert.ok(garden.querySelector('.reading-bar img').src.endsWith(gallery[0].attrs.assetId));
+  assert.equal(garden.querySelectorAll('figure a img').length, 2);
+  assert.ok(garden.querySelector('time').dateTime === run.startsAt);
+  const projects = await page('projects');
+  assert.equal(projects.querySelectorAll('#games .card').length, 3);
+  const files = await readdir(resolve(root, 'src/content/projects'));
+  for (const file of files.filter(name => /\.mdx?$/.test(name))) {
+    const slug = file.replace(/\.mdx?$/, '');
+    assert.ok(projects.querySelector(`[data-project-id="${slug}"] a[href="/projects/${slug}/"]`), file);
+    assert.ok((await page('projects/' + slug)).querySelector('#quick-info a'), file);
+  }
+  const xml = await readFile(resolve(root, 'dist/sitemap-0.xml'), 'utf8');
+  assert.ok(xml.includes('https://bigfootds.com/projects/'));
+  assert.ok(!xml.includes('/work/') && !xml.includes('/events/current/'));
+  assert.equal((await page('work')).querySelector('meta[http-equiv="refresh"]').content, '0; url=/projects/');
+  const sitemap = await page('sitemap');
+  assert.equal(sitemap.querySelectorAll('main a[href^="/policies/"]').length, 1);
+  const policies = await page('policies');
+  for (const target of ['01-nothingcollected', 'privacy/general', 'termsofservice/general']) {
+    assert.ok(policies.querySelector(`a[href="/policies/${target}/"]`));
+    assert.ok((await page('policies/' + target)).querySelector('main h1'));
+  }
+  assert.equal((await page('contact')).querySelectorAll('.social-links a').length, 7);
+  const detail = await page('events/' + run.id);
+  assert.ok(!detail.documentElement.outerHTML.includes(run.title) && !detail.documentElement.outerHTML.includes(run.summary));
+  assert.ok(detail.querySelector('#event-unavailable a[href="/sitemap/"]'));
+  assert.ok((await page('events/current')).querySelector('meta[name="robots"][content="noindex"]'));
   const feed = await readFile(resolve(root, 'dist/rss.xml'), 'utf8');
   for (const [slug, previousId, id] of articles) {
     const article = await readFile(resolve(root, `dist/news/${id}/index.html`), 'utf8');
@@ -79,7 +137,7 @@ try {
   }
   assert.equal(requests.length, 2, 'The build requested an unexpected service path');
   assert.ok(requests.every((path) => path.startsWith('/api/v1/news?') || path.startsWith('/api/v1/events?')), 'An editorial request ran during static build');
-  console.log('Fixture build passed: canonical News/redirects/RSS, two client-only onboarding pages, two staff Event shells and no editorial build calls.');
+  console.log('Fixture build passed: public pages, Projects, current Event fallback, News galleries/redirects/RSS, two client-only onboarding pages, two staff Event shells and no editorial build calls.');
 } finally {
   await new Promise((resolveClose) => server.close(resolveClose));
 }

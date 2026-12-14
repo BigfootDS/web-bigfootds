@@ -1,0 +1,28 @@
+---
+interface Props {
+	href: string; title: string; description: string; image?: string;
+	heading?: 'h2' | 'h3';
+}
+const { href, title, description, image, heading: Heading = 'h3' } = Astro.props;
+---
+<article class="card">
+	<div class="card-image">
+		<span aria-hidden="true">No image available</span>
+		{image && <>
+			<img class="backdrop" loading="lazy" src={image} alt="" />
+			<img loading="lazy" src={image} alt="" />
+		</>}
+	</div>
+	<div class="card-copy">
+		<div class="meta"><slot /></div>
+		<Heading><a href={href}>{title}</a></Heading>
+		<p>{description}</p>
+	</div>
+</article>
+<script>
+	for (const image of document.querySelectorAll<HTMLImageElement>('.card-image img')) {
+		const failed = () => image.remove();
+		image.addEventListener('error', failed);
+		if (image.complete && !image.naturalWidth) failed();
+	}
+</script>

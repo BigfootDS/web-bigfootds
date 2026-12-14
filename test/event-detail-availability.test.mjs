@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { resolvePublicEventAvailability } from '../src/lib/event-detail-availability.mjs';
+import { fetchCurrentEvent, resolvePublicEventAvailability } from '../src/lib/event-detail-availability.mjs';
 
 const eventId = 'evt_0123456789abcdef0123456789abcdef';
 
@@ -57,4 +57,18 @@ test('keeps generated copy marked unconfirmed when current availability cannot b
     eventId,
     fetchImpl: async () => new Response(JSON.stringify({ event: publicEvent({ id: 'evt_fedcba9876543210fedcba9876543210' }) }), { status: 200 })
   }), 'unconfirmed');
+});
+
+test('renders only current copy and never returns a rejected, mismatched or private response', async () => {
+  const current = publicEvent({ title: 'Corrected title' });
+  const get = event => fetchCurrentEvent({
+    apiBaseUrl: 'https://liveops.example.test', eventId,
+    fetchImpl: async () => Response.json({ event })
+  });
+  assert.deepEqual(await get(current), { status: 'available', event: current });
+  assert.deepEqual(await get({ ...current, privateReason: 'private' }), { status: 'unconfirmed' });
+  assert.deepEqual(await get({ ...current, id: 'evt_fedcba9876543210fedcba9876543210' }), { status: 'unconfirmed' });
+  assert.deepEqual(await fetchCurrentEvent({
+    apiBaseUrl: 'https://liveops.example.test', eventId, fetchImpl: async () => new Response('', { status: 503 })
+  }), { status: 'unconfirmed' });
 });

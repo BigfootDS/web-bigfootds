@@ -9,6 +9,7 @@ import {
   createLatestLiveOpsRequestCoordinator,
   createPublicLiveOpsRequestInit,
   readLiveOpsCursor,
+  overlapsMonth,
   readLiveOpsFilters,
   readPublicLiveOpsCatalogue,
   readPublicLiveOpsEvent,
@@ -135,4 +136,23 @@ test('marks an older page request stale after a newer request begins', () => {
 
   assert.equal(firstRequestIsCurrent(), false);
   assert.equal(secondRequestIsCurrent(), true);
+});
+
+test('shares a valid local month without passing it to the Events API', () => {
+  const filters = readLiveOpsFilters(new URLSearchParams('month=2026-12&tag=festival'));
+  assert.equal(filters.month, '2026-12');
+  assert.equal(serialiseLiveOpsFilters(filters).get('month'), '2026-12');
+  const url = createLiveOpsCatalogueUrl('https://events.example.test', filters);
+  assert.equal(url.searchParams.get('month'), null);
+  assert.equal(url.searchParams.get('tag'), 'festival');
+  assert.deepEqual(readLiveOpsFilters(new URLSearchParams('month=2026-13')), {});
+});
+
+test('month filtering includes open runs and omits runs ending at local midnight on the first', () => {
+  const startsAt = new Date(2026, 10, 30, 22).toISOString();
+  assert.equal(overlapsMonth({ startsAt }, '2026-12'), true);
+  assert.equal(overlapsMonth({ startsAt, endsAt: new Date(2026, 11, 1).toISOString() }, '2026-12'), false);
+  assert.equal(overlapsMonth({ startsAt, endsAt: new Date(2026, 11, 1, 1).toISOString() }, '2026-12'), true);
+  assert.equal(overlapsMonth({ startsAt: new Date(2027, 0, 1).toISOString() }, '2026-12'), false);
+  assert.equal(overlapsMonth({ startsAt }, undefined), true);
 });

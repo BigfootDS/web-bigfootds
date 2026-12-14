@@ -1,5 +1,6 @@
 import { resolve } from 'node:path';
 
+import { createNewsMediaDeliveryUrl } from './news-rich-document.mjs';
 import { readPublicNewsSnapshot } from '../../scripts/news-publication.mjs';
 
 const snapshotPath = resolve(process.cwd(), 'src/generated/public-news.json');
@@ -27,4 +28,18 @@ export async function getGeneratedPublicNews() {
  */
 export function getGeneratedPublicNewsSnapshot() {
   return readPublicNewsSnapshot(snapshotPath);
+}
+
+/**
+ * Choose a preview only from the validated public document. A text-only
+ * story uses the website artwork and never needs an editorial API request.
+ * @param {import('../../scripts/news-publication.mjs').PublicNewsPost} post
+ * @param {string} mediaDeliveryBaseUrl Public prefix from the same snapshot.
+ */
+export function newsCover(post, mediaDeliveryBaseUrl) {
+  for (const node of post.content.document?.content ?? []) {
+    const image = node.type === 'imageGallery' ? node.content[0] : node;
+    if (image?.type === 'image') return createNewsMediaDeliveryUrl(mediaDeliveryBaseUrl, image.attrs.assetId);
+  }
+  return '/OpenGraphFallback.png';
 }

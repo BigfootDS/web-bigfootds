@@ -1,33 +1,27 @@
 ---
-import Layout from "../layouts/BlogPost.astro";
-import aboutHeader from "../assets/images/headers/AstroAboutHeader.png";
-
+import PublicPage from '../layouts/PublicPage.astro';
+import SocialLinks from '../components/SocialLinks.astro';
 ---
-
-<Layout
-	title="Contact"
-	description="Find BigfootDS on other social media platforms, as well as access some of their email addresses to contact BigfootDS directly."
-	heroImage={aboutHeader.src}
-	pubDate={new Date(Date.now())}
->
-	Please use these email addresses for their appropriate purposes:
-
-	<ul>
-
-		<li>
-			<a href="mailto:support@bigfootds.com">Support Enquiries</a>
-		</li>
-
-		<li>
-			<a href="mailto:contact@bigfootds.com">Business Enquiries</a>
-		</li>
-
-		<li>
-			<a href="mailto:contact@bigfootds.com">Data Deletion & Privacy Enquiries</a>
-		</li>
-
-	</ul>
-	
-	
-</Layout>
-
+<PublicPage title="Contact" description="Contact BigfootDS, report an issue or find the studio on social media.">
+	<h1>Contact</h1>
+	<div class="pair">
+		<section class="panel">
+			<h2>General enquiries</h2>
+			<p>For studio, press, business, privacy and data deletion enquiries.</p>
+			<a class="button" href="mailto:contact@bigfootds.com">Email the studio ↗</a>
+		</section>
+		<section class="panel">
+			<h2>Need help?</h2>
+			<p>Report a problem with a game or your account.</p>
+			<div class="actions">
+				<a class="button primary" href="https://support.bigfootds.com/" referrerpolicy="no-referrer">Open Support ↗</a>
+				<a href="mailto:support@bigfootds.com">Email Support</a>
+			</div>
+		</section>
+	</div>
+	<h2>Find us online</h2>
+	<SocialLinks />
+</PublicPage>
+<style>
+	.pair { margin-block: 1.5rem 2rem; }
+</style>

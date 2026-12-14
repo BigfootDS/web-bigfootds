@@ -1,7 +1,6 @@
 /**
  * Creates NewsArticle metadata only for a page that explicitly represents
- * public news. BlogPost is also the layout for projects, policy pages, and
- * general website content, so those routes must not inherit NewsArticle SEO.
+ * public news. Project pages share this layout and must not inherit NewsArticle SEO.
  *
  * @param {{ heroImage?: string, isNewsArticle?: boolean, pubDate?: Date, title?: string, updatedDate?: Date }} options - Page metadata.
  * @returns {Record<string, unknown> | undefined} JSON-LD value for a genuine news page only.

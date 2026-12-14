@@ -1,102 +1,55 @@
 ---
-import BaseHead from '../components/BaseHead.astro';
-import Header from '../components/Header.astro';
-import Footer from '../components/Footer.astro';
-import FormattedDate from '../components/FormattedDate.astro';
+import PublicPage from './PublicPage.astro';
 import ArticleSd from '../components/GoogleStructuredData/ArticleSd.astro';
-
-type Props = { title: string; description: string; pubDate?: Date; updatedDate?: Date; heroImage?: string; isNewsArticle?: boolean };
-
-const { title, description, pubDate, updatedDate, heroImage, isNewsArticle = false } = Astro.props as Props;
+import FormattedDate from '../components/FormattedDate.astro';
+interface Props {
+	title: string; description: string; pubDate?: Date; updatedDate?: Date;
+	heroImage?: string; isNewsArticle?: boolean; tags: string;
+}
+const { title, description, pubDate, updatedDate, heroImage, isNewsArticle = false, tags } = Astro.props;
+const date = updatedDate ?? pubDate;
 ---
-
-<html lang="en">
-	<head>
-		<BaseHead title={title} description={description} image={heroImage} />
-		<ArticleSd
-			title={title}
-			heroImage={heroImage}
-			isNewsArticle={isNewsArticle}
-			pubDate={pubDate}
-			updatedDate={updatedDate}
-		/>
-		<style>
-			main {
-				width: calc(100% - 2em);
-				max-width: 100%;
-				margin: 0;
-			}
-			.hero-image {
-				width: 100%;
-			}
-			.hero-image img {
-				display: block;
-				margin: 0 auto;
-				border-radius: 12px;
-				box-shadow: var(--box-shadow);
-			}
-			.prose {
-				width: 75%;
-				max-width: calc(100% - 2em);
-				margin: auto;
-				padding: 1em;
-				color: rgb(var(--gray-dark));
-			}
-			.title {
-				margin-bottom: 1em;
-				padding: 1em 0;
-				text-align: center;
-				line-height: 1;
-			}
-			.title h1 {
-				margin: 0 0 0.5em 0;
-			}
-			.date {
-				margin-bottom: 0.5em;
-				color: rgb(var(--gray));
-			}
-			.last-updated-on {
-				font-style: italic;
-			}
-		</style>
-	</head>
-
-	<body>
-		<Header />
-		<main>
-			<article>
-				<div class="hero-image">
-					{heroImage && <img width={1020} height={510} src={heroImage} alt="" />}
-				</div>
-				<div class="prose">
-					<div class="title">
-						{
-							(
-								Astro.url.pathname != "/projects" &&
-								Astro.url.pathname != "/about" &&
-								Astro.url.pathname != "/contact"
-							) 
-							&&
-							<div class="date">
-							{
-								pubDate && <FormattedDate date={pubDate} />
-							}
-							{
-								updatedDate && (
-									<div class="last-updated-on">
-										Last updated on <FormattedDate date={updatedDate} />
-									</div>
-								)
-							}
-						</div>
-						}
-						<h1>{title}</h1>
-						<hr />
-					</div>
-					<slot />
-				</div>
-			</article>
-		</main>
-		<Footer />
-	</body>
-</html>
+<PublicPage title={title} description={description} image={heroImage}>
+	<ArticleSd slot="head" {title} {heroImage} {pubDate} {updatedDate} {isNewsArticle} />
+	<article id="details">
+		<header class="reading-bar">
+			{isNewsArticle && heroImage && <img src={heroImage} alt="" />}
+			<div>
+				<h1>{title}</h1>
+				<div class="meta">{tags}</div>
+				{date && <div class="published">{updatedDate && 'Updated '}<FormattedDate date={date} instant={isNewsArticle} /></div>}
+			</div>
+			{!isNewsArticle && <a class="button" href="#details">Details</a>}
+		</header>
+		<div class:list={['reading', { project: !isNewsArticle }]}>
+			<div class="prose">
+				{!isNewsArticle && heroImage && <img class="project-art" src={heroImage} alt="" />}
+				{!isNewsArticle && <h2>Overview</h2>}
+				<slot />
+			</div>
+			<slot name="links" />
+		</div>
+	</article>
+</PublicPage>
+<style>
+	.reading-bar { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 1rem; background: #1e2837; padding: .9rem; border-radius: .6rem; margin-bottom: 1.5rem; max-height: 43dvh; overflow: auto; }
+	.reading-bar img { width: 22%; aspect-ratio: 1.8; object-fit: contain; border-radius: .45rem; }
+	h1 { font-size: clamp(1.15rem, 2.5vw, 1.65rem); }
+	.reading-bar .button { margin-left: auto; }
+	.published :global(.utc-time) { position: static; display: inline-block; margin-left: .45rem; max-width: 100%; min-width: 0; }
+	.published { color: var(--gray); font-size: .92rem; }
+	.meta { margin-bottom: .25rem; }
+	.reading { max-width: 48rem; margin: auto; line-height: 1.7; }
+	.project { display: grid; grid-template-columns: minmax(0, 1fr) minmax(13rem, 28%); gap: 1.5rem; max-width: none; }
+	.project-art { display: block; width: 100%; max-height: 24rem; object-fit: contain; border-radius: .6rem; margin-bottom: 1.5rem; }
+	.prose :global(:is(h2,h3)) { margin-top: 1.5rem; scroll-margin-top: 11rem; }
+	.prose :global(figure) { margin-inline: 0; }
+	.prose :global(iframe) { width: 100%; aspect-ratio: 16/9; border: 0; }
+	.prose :global(.news-body) { white-space: pre-wrap; }
+	@media (width < 46rem) {
+		.project { grid-template-columns: 1fr; }
+		.reading-bar { align-items: flex-start; padding: .75rem; gap: .7rem; }
+		.reading-bar img { width: 26%; aspect-ratio: 1.5; }
+		.meta, .published { font-size: .8rem; }
+	}
+</style>

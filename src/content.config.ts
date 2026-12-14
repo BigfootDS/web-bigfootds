@@ -8,6 +8,9 @@ const projectPages = defineCollection({
 	// Type-check frontmatter using a schema
 	schema: z.object({
 		title: z.string(),
+		section: z.enum(["Games", "Software", "Libraries and packages"]),
+		purpose: z.string().min(1),
+		links: z.array(z.object({ label: z.string(), href: z.url({ protocol: /^https$/ }) })).default([]),
 		description: z.string(),
 		// Transform string to Date object
 		pubDate: z.coerce.date().optional(),

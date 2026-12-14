@@ -1,0 +1,18 @@
+---
+import PublicPage from '../../layouts/PublicPage.astro';
+const documents = [
+	['No data collected', 'For projects that collect no personal information', '01-nothingcollected'],
+	['General privacy policy', 'How BigfootDS handles personal information', 'privacy/general'],
+	['General terms of service', 'Terms for using BigfootDS services', 'termsofservice/general']
+];
+---
+<PublicPage title="Policies" description="Privacy policies and terms of service for BigfootDS games, software and websites.">
+	<h1>Policies</h1>
+	{documents.map(([title, description, path]) =>
+		<div class="section-heading panel">
+			<div><h2>{title}</h2><p>{description}</p></div>
+			<a class="button" href={'/policies/' + path + '/'} aria-label={'Read ' + title}>Read</a>
+		</div>
+	)}
+	<a href="/sitemap/">Back to sitemap</a>
+</PublicPage>

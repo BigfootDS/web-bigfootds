@@ -1,9 +1,14 @@
 ---
 title: 'Planet Protector VR'
 description: 'Defend your city from alien invaders in this colorful virtual reality game!'
-pubDate: 'Oct 13 2017'
+pubDate: '2017-10-13'
 heroImage: '/projects/ppvr/LibraryHeader.png'
 featuredOrder: 1
+section: 'Games'
+purpose: 'Virtual reality · Arcade'
+links:
+  - label: 'Steam store'
+    href: 'https://store.steampowered.com/app/656320/Planet_Protector_VR/'
 ---
 
 Defend your city from alien invaders in this colorful virtual reality game! Aim, shoot, and protect your planet for as long as you can in a variety of game modes & special missions!
@@ -12,9 +17,8 @@ Planet Protector VR puts you in command of the biggest & best turrets in the wor
 
 Travel around the world to famous locations, complete special missions, or defend your own city in a variety of game modes.
 
-## Quick Info
+## Release information
 
-- [Available on Steam.](https://store.steampowered.com/app/656320/Planet_Protector_VR/)
 - Compatible with HTC Vive, Oculus Rift, and Windows Mixed Reality virtual reality headsets.
 - Released at an "early access" level in October 2017, and fully released in November 2020.
 - Great for anyone new to gaming or casually gaming, and anyone new to virtual reality.

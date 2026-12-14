@@ -1,17 +1,18 @@
 ---
 title: 'NPM Compliance Helper'
 description: 'NodeJS tool to help generate legal & copyright notices about project dependencies.'
-pubDate: 'May 03 2024'
+pubDate: '2024-05-03'
 heroImage: '/projects/NPMC/maincapsule.jpg'
+section: 'Libraries and packages'
+purpose: 'npm · Compliance'
+links:
+  - label: 'GitHub'
+    href: 'https://github.com/BigfootDS/npm-compliance-helper'
+  - label: 'npm'
+    href: 'https://www.npmjs.com/package/@bigfootds/npm-compliance-helper'
 ---
 
-The NPM Compliance Helper is a NodeJS tool to help generate legal & copyright notices about project dependencies. 
-
-## Quick Info
-
-- [GitHub Repository.](https://github.com/BigfootDS/npm-compliance-helper)
-- [NPM Package Webpage.](https://www.npmjs.com/package/@bigfootds/npm-compliance-helper)
-
+The NPM Compliance Helper is a NodeJS tool to help generate legal & copyright notices about project dependencies.
 
 ## The what
 

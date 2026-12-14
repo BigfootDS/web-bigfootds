@@ -1,157 +1,111 @@
 ---
-import { Image } from 'astro:assets';
-
-import { SITE_TITLE } from '../consts';
 import { PRIMARY_NAVIGATION_LINKS } from '../lib/primary-navigation.mjs';
-import logo from '../assets/images/BigfootDSLogo_512.png';
-import HeaderLink from './HeaderLink.astro';
 ---
-
-<header>
-	<nav aria-label="Primary navigation">
-		<div class="site-title">
-			<a href="/">
-				<Image loading="eager" class="header-logo" alt="BigfootDS logo" src={logo} />
-				<span>{SITE_TITLE}</span>
-			</a>
-		</div>
-		<button
-			class="navigation-toggle"
-			type="button"
-			aria-controls="primary-navigation-links"
-			aria-expanded="true"
-		>
-			Menu
-		</button>
-		<div id="primary-navigation-links" class="internal-links" data-navigation-links>
-			{PRIMARY_NAVIGATION_LINKS.map(({ href, label }) => <HeaderLink href={href}>{label}</HeaderLink>)}
+<header class="site-header">
+	<nav aria-label="Primary">
+		<a href="/" class="wordmark" aria-label="BigfootDS home">BigfootDS</a>
+		<button id="menu-toggle" hidden aria-controls="destinations" aria-expanded="false">Menu</button>
+		<div id="destinations">
+			<div class="menu-account">
+				<div class="section-heading">
+					<a href="/account/">Your account</a>
+					<a id="menu-login" href="/account/">Sign in</a>
+					<button hidden id="menu-logout">Sign out</button>
+				</div>
+				<a href="/account/" id="menu-identity" hidden>
+					<span id="menu-picture"></span>
+					<span><strong id="menu-name"></strong><small id="menu-plate"></small></span>
+				</a>
+				<small id="menu-info">Profile and friends</small>
+			</div>
+			{PRIMARY_NAVIGATION_LINKS.map(({ href, label }) => (
+				<a href={href} aria-current={Astro.url.pathname.startsWith(href) ? 'page' : undefined}>{label}</a>
+			))}
+			<div class="menu-footer">
+				<a href="/contact/">Contact</a>
+				<a href="/sitemap/">Sitemap</a>
+				<a href="https://support.bigfootds.com/" referrerpolicy="no-referrer">Get support ↗</a>
+			</div>
 		</div>
 	</nav>
 </header>
-
 <script>
-	const navigation = document.querySelector<HTMLElement>('[data-navigation-links]');
-	const toggle = document.querySelector<HTMLButtonElement>('.navigation-toggle');
+	import { BROWSER_AUTH_SESSION_STORAGE_KEY, clearStoredBrowserAuthSession, readStoredBrowserAuthSession } from '../lib/browser-auth-session.mjs';
+	import { createMsAccountsRequest, readEditableProfileResponse } from '../lib/profile-social-api.mjs';
 
-	if (navigation !== null && toggle !== null) {
-		navigation.dataset.state = 'collapsed';
-		toggle.setAttribute('aria-expanded', 'false');
+	const toggle = document.querySelector<HTMLButtonElement>('#menu-toggle')!;
+	const destinations = document.getElementById('destinations')!;
+	const identity = document.getElementById('menu-identity')!;
+	const logout = document.getElementById('menu-logout')!;
+	const info = document.getElementById('menu-info')!;
+	const login = document.getElementById('menu-login')!;
+	let generation = 0;
 
-		toggle.addEventListener('click', () => {
-			const expanded = navigation.dataset.state === 'expanded';
-			navigation.dataset.state = expanded ? 'collapsed' : 'expanded';
-			toggle.setAttribute('aria-expanded', String(!expanded));
-		});
+	/** Only load the owner's presentation when requested. Never renew or persist credentials from navigation. */
+	async function showAccount() {
+		const requestId = ++generation;
+		identity.hidden = logout.hidden = true;
+		login.hidden = info.hidden = false;
+		info.textContent = 'Profile and friends';
+		try {
+			const session = readStoredBrowserAuthSession(localStorage);
+			if (!session) return;
+			login.hidden = true;
+			logout.hidden = false;
+			const { url, init } = createMsAccountsRequest({
+				apiBaseUrl: import.meta.env.PUBLIC_MS_ACCOUNTS_BASE_URL, method: 'GET', pathname: '/profiles/me', session
+			});
+			const profile = await readEditableProfileResponse(await fetch(url, init));
+			const current = readStoredBrowserAuthSession(localStorage);
+			if (generation !== requestId || current?.accessToken !== session.accessToken || current?.refreshToken !== session.refreshToken) return;
+			document.getElementById('menu-name')!.textContent = profile.displayName;
+			document.getElementById('menu-plate')!.textContent = profile.nameplate || '';
+			const picture = document.getElementById('menu-picture')!;
+			picture.replaceChildren();
+			for (const src of [profile.profilePictureBackgroundUrl, profile.profilePictureForegroundUrl]) {
+				if (!src) continue;
+				const layer = new Image();
+				layer.alt = '';
+				layer.referrerPolicy = 'no-referrer';
+				layer.src = src;
+				picture.append(layer);
+			}
+			if (!picture.childElementCount) picture.textContent = profile.displayName[0];
+			identity.hidden = false;
+			info.hidden = true;
+		} catch {
+			if (requestId === generation) info.textContent = 'Open Account to check your sign-in and profile.';
+		}
 	}
+
+	function menu(open: boolean) {
+		toggle.setAttribute('aria-expanded', String(open));
+		toggle.textContent = open ? 'Close' : 'Menu';
+		destinations.dataset.open = String(open);
+		if (open) void showAccount();
+		else generation++;
+	}
+	menu(false);
+	toggle.hidden = false;
+	toggle.addEventListener('click', () => menu(destinations.dataset.open !== 'true'));
+	window.addEventListener('keydown', (event) => {
+		if (event.key === 'Escape' && destinations.dataset.open === 'true') {
+			menu(false);
+			toggle.focus();
+		}
+	});
+	window.addEventListener('pagehide', () => menu(false));
+	matchMedia('(min-width: 46rem)').addEventListener('change', () => menu(false));
+	window.addEventListener('storage', ({ key }) => {
+		if ((!key || key === BROWSER_AUTH_SESSION_STORAGE_KEY) && destinations.dataset.open === 'true') void showAccount();
+	});
+	logout.addEventListener('click', () => {
+		try {
+			clearStoredBrowserAuthSession(localStorage);
+			location.reload();
+		} catch {
+			info.hidden = false;
+			info.textContent = 'Could not sign out on this device. Check your browser storage settings.';
+		}
+	});
 </script>
-
-<style>
-	header {
-		position: sticky;
-		z-index: 1;
-		top: 0;
-		margin: 0;
-		padding: 0 1rem;
-		background: light-dark(white, var(--theme-950));
-		box-shadow: 0 2px 8px rgba(var(--black), 5%);
-	}
-
-	nav {
-		display: grid;
-		grid-template-columns: minmax(0, 1fr) auto;
-		align-items: center;
-		gap: 1rem;
-		min-height: 4.5rem;
-		max-width: 1200px;
-		margin: 0 auto;
-	}
-
-	.site-title a {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.5rem;
-		padding: 0.5rem 0;
-		color: light-dark(var(--theme-950), var(--theme-100));
-		font-size: 1rem;
-		font-weight: 700;
-		text-decoration: none;
-		white-space: nowrap;
-	}
-
-	.header-logo {
-		width: 2.5rem;
-		height: 2.5rem;
-		object-fit: contain;
-	}
-
-	.internal-links {
-		display: flex;
-		align-items: center;
-		justify-content: flex-end;
-		gap: 0.25rem;
-		min-width: 0;
-	}
-
-	.internal-links :global(a) {
-		padding: 1rem 0.6rem 0.75rem;
-		color: light-dark(var(--theme-950), var(--theme-100));
-		border-bottom: 4px solid transparent;
-		text-align: center;
-		text-decoration: none;
-		white-space: nowrap;
-	}
-
-	.internal-links :global(a.active) {
-		border-bottom-color: light-dark(var(--theme-950), var(--theme-100));
-		font-weight: 700;
-		text-decoration: none;
-	}
-
-	.navigation-toggle {
-		display: none;
-		min-height: 2.75rem;
-		padding: 0.5rem 0.75rem;
-		font: inherit;
-	}
-
-	@media (max-width: 800px) {
-		nav {
-			grid-template-columns: minmax(0, 1fr) auto;
-			gap: 0.5rem;
-		}
-
-		.navigation-toggle {
-			display: block;
-		}
-
-		.internal-links {
-			grid-column: 1 / -1;
-			align-items: stretch;
-			flex-direction: column;
-			gap: 0;
-			padding-bottom: 0.75rem;
-		}
-
-		.internal-links[data-state='collapsed'] {
-			display: none;
-		}
-
-		.internal-links :global(a) {
-			padding: 0.6rem;
-			border-bottom-width: 0;
-			border-left: 4px solid transparent;
-			text-align: left;
-		}
-
-		.internal-links :global(a.active) {
-			border-bottom-color: transparent;
-			border-left-color: light-dark(var(--theme-950), var(--theme-100));
-		}
-	}
-
-	@media (min-width: 801px) {
-		.internal-links[data-state='collapsed'] {
-			display: flex;
-		}
-	}
-</style>

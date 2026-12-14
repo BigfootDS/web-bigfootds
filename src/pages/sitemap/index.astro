@@ -1,0 +1,21 @@
+---
+import PublicPage from '../../layouts/PublicPage.astro';
+const groups = [
+	{ title: 'Explore', links: [['Home','/'], ['News','/news/'], ['Events','/events/'], ['Projects','/projects/'], ['About','/about/'], ['RSS','/rss.xml']] },
+	{ title: 'Account', links: [['Sign in','/account/'], ['Register','/account/register/'], ['Find players','/profiles/'], ['Friends','/account/connections/'], ['Reset password','/account/forgot-password/']] },
+	{ title: 'Help and policies', links: [['Contact','/contact/'], ['Get support ↗','https://support.bigfootds.com/'], ['Policies','/policies/']] }
+];
+---
+<PublicPage title="Sitemap" description="Find projects, news, account tools and support at BigfootDS.">
+	<h1>Sitemap</h1>
+	<div class="groups">
+		{groups.map(({ title, links }) => <section class="panel">
+			<h2>{title}</h2>
+			{links.map(([label, href]) => <a href={href} referrerpolicy="no-referrer">{label}</a>)}
+		</section>)}
+	</div>
+</PublicPage>
+<style>
+	.groups { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(16rem,100%),1fr)); gap: 1rem; margin-top: 1.5rem; }
+	a { display: block; padding-block: .6rem; }
+</style>

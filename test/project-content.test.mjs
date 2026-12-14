@@ -29,29 +29,34 @@ test('includes the current BigfootDS semantic-versioning project suite', async (
 });
 
 test('sets the approved Home feature order and serves Godmaker from its current route with local artwork', async () => {
-	const [planetProtector, godmaker, gameAutomated] = await Promise.all([
+	const [planetProtector, godmaker, beehive] = await Promise.all([
 		readProjectFrontmatter('planetprotectorvr.md'),
 		readProjectFrontmatter('godmaker.mdx'),
-		readProjectFrontmatter('gameautomatedsemver.md')
+		readProjectFrontmatter('thebestestbeehive.mdx')
 	]);
 
 	assert.match(planetProtector, /^featuredOrder: 1$/m);
 	assert.match(godmaker, /^title: 'Godmaker: Patrons & Prophets'$/m);
 	assert.match(godmaker, /^heroImage: '\/projects\/godmaker\/SteamHeaderCapsule\.png'$/m);
 	assert.match(godmaker, /^featuredOrder: 2$/m);
-	assert.match(gameAutomated, /^featuredOrder: 3$/m);
+	assert.match(beehive, /^featuredOrder: 3$/m);
 	const heroImage = await readFile(resolve(process.cwd(), 'public/projects/godmaker/SteamHeaderCapsule.png'));
 	assert.ok(heroImage.byteLength > 0, 'Godmaker local card artwork should be published with the static site');
 	await assert.rejects(readFile(resolve(projectsPath, 'patronsimulator.mdx')));
 });
 
-test('does not represent in-development Godmaker as available on the legacy work surface', async () => {
-	const workProjectData = await readFile(resolve(process.cwd(), 'src/consts.ts'), 'utf8');
-	const godmakerCard = workProjectData.match(/\{\s*abbreviation: "GODM",[\s\S]*?\n\t\}/);
-
-	assert.notEqual(godmakerCard, null, 'the legacy work surface should retain a Godmaker card');
-	assert.match(godmakerCard[0], /title: "Godmaker: Patrons & Prophets"/);
-	assert.doesNotMatch(godmakerCard[0], /releaseYear:/);
+test('only the three games have an explicit Home order and Godmaker remains in development', async () => {
+  const { readdir } = await import('node:fs/promises');
+  const featured = [];
+  for (const file of await readdir(projectsPath)) {
+    const metadata = await readProjectFrontmatter(file);
+    if (file === 'godmaker.mdx') assert.doesNotMatch(metadata, /^pubDate:/m);
+    if (metadata.includes('featuredOrder:')) {
+      assert.match(metadata, /^section: 'Games'$/m);
+      featured.push(file);
+    }
+  }
+  assert.deepEqual(featured.sort(), ['godmaker.mdx', 'planetprotectorvr.md', 'thebestestbeehive.mdx']);
 });
 
 test('adds the other approved current BigfootDS project cards', async () => {

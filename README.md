@@ -23,13 +23,17 @@ The repository of this front-end web-app is publicly visible since it holds no A
 
 ## Core website journeys
 
-The primary header keeps the current public journeys compact: Home, About, News, Projects and Accounts. Home uses the generated public MS-News snapshot to feature up to three latest published posts, then features up to three explicitly selected project pages. If a build contains no public News, it omits that section instead of using placeholder content.
+The BigfootDS wordmark links to Home. The header links to About, News, Events, Projects and Account. On phones, Menu shows the account area and the main destinations. With a saved session it requests the owner’s display name, picture and nameplate from MS-Accounts when opened. Sign out clears this device’s local session. Profile lookup and staff administration stay outside the main menu.
 
-`/projects/` is a static directory rather than a service-backed catalogue. It supports literal title-and-description search, the existing Available now/Coming soon split (derived only from the optional project publication date), and newest, oldest or title sorting. Its state is shareable through `q`, `availability`, and `sort` query parameters. The directory intentionally does not claim technology, brand, platform or richer project-status metadata until those fields exist in the content source.
+Home lists up to three published stories beside up to three games. Phones show News first. An empty News snapshot hides the column. Roboto ships with the site, with Noto Sans JP for Japanese text. Instants display in local time with a UTC fallback. Hover, focus or tap a time to see UTC. A date such as a project release keeps its published day.
 
-An optional `featuredOrder` integer on a project entry is an editorial Home-page decision, not a publication state. Home displays the lowest numbered entries first, so an in-development project can be deliberately featured without being labelled available. Keep the values unique and small; the Home layout currently shows its first three entries.
+Use `/sitemap/` for the public directory and `/sitemap-index.xml` for crawlers. `/policies/` links to the three existing store documents. Contact offers social links, email and the [independent Support form](https://support.bigfootds.com/). The 404 page offers Home and Sitemap.
 
-Public Events and public profile lookup remain available from their direct URLs, while staff News administration remains unlinked from public navigation. Forum work is deliberately deferred until MS-Forum has a separately approved runnable service contract.
+### Project catalogue
+
+`/work/` redirects to `/projects/`. Each file in `src/content/projects/` supplies a section (Games, Software or Libraries and packages), a short purpose or genre, optional artwork and HTTPS quick links. Assign a unique `featuredOrder` to promote a game. The lowest three numbers appear on Home. Promotion is independent of availability.
+
+Search matches titles and descriptions. The `availability` filter uses the presence of a publication date. The `sort` parameter orders each shelf by newest, oldest or title. **View all** expands a shelf. Applying a filter shows all matches. Without JavaScript the complete directory is visible.
 
 ## Browser account sessions
 
@@ -149,7 +153,7 @@ The three historical articles were recreated in MS-News with their original date
 
 `npm test` includes a deterministic component journey through registration, email-code verification, sign-in, profile creation/editing, renewal, local sign-out and password recovery. It uses contract fixtures rather than production credentials, mail or user records. Existing staff News tests cover denied access, editor documents and safe media previews. A controlled real-email account journey and credentialed staff publish/upload verification remain release checks that require separate approval.
 
-`npm run test:build` runs the full build pipeline against a loopback-only fixture server. It checks all three generated redirects and canonical article targets, the canonical RSS links and escaping, client-only onboarding shells, and that the build calls only the two public fixture APIs. It replaces ignored snapshots and `dist` with fixture output. Use the normal configured `npm run build` for release output; fixture output is for local verification only.
+`npm run test:build` runs the full build pipeline against a loopback-only fixture server. It checks the featured games, project links, policy URLs, Contact, the Event recovery view, News gallery markup, all three generated redirects and canonical article targets, the canonical RSS links and escaping, client-only onboarding shells, and that the build calls only the two public fixture APIs. It replaces ignored snapshots and `dist` with fixture output. Use the normal configured `npm run build` for release output; fixture output is for local verification only.
 
 ### Staff News administration
 
@@ -179,6 +183,10 @@ The public News build is still server-to-server and does not need browser CORS. 
 
 ### Search and filters
 
+The first four News cards appear in a two-column grid on desktop. **Show more stories** reveals four more. Cards and article headers use the first verified article or gallery image, falling back to the website artwork for text-only posts. Galleries keep ordinary image links without JavaScript. Carousel controls and the enlarged viewer become available after hydration.
+
+Across News, Projects and Events, **Close filters** keeps the selections and results. Remove an applied filter individually, or use **Clear all**. A new search resets the Event cursor. Browser history restores the applied filters.
+
 The static news page offers literal, case-insensitive browser search across the published title and summary, plus project, category, and tag filters. Article bodies are intentionally excluded from the discovery payload and remain only on individual static article pages. MS-News can still search public title, summary, and body through its server-side `q` contract for a later approved dynamic consumer.
 
 The browser index fails the build before it exceeds 2,000 posts or 4,000,000 JSON characters. Each indexed item permits a 24-character ID, 100-character project and category, 30-character publication timestamp, up to 50 tags of 100 characters, a 300-character title, and a 2,000-character summary. These limits keep a full news archive from becoming one large browser response.
@@ -203,18 +211,18 @@ LiveOps is an internal staff term, not player-facing website language. The `/eve
 
 Set the non-secret GitHub organisation or repository variable `MS_LIVEOPSCONFIG_BASE_URL` to the bare public MS-LiveOpsConfig HTTP(S) origin. The Pages workflow supplies that one canonical variable to two build contexts: `MS_LIVEOPSCONFIG_BASE_URL` for the server-side snapshot sync and `PUBLIC_MS_LIVEOPSCONFIG_BASE_URL` for anonymous browser availability checks. The latter is an Astro implementation detail, not a second GitHub variable. For local work, set both variables to a bare `http://localhost:<port>` or `http://127.0.0.1:<port>` origin before building.
 
-The event list stays live in the browser because an active window can start or finish at any UTC instant. Visitors can share a literal title-and-summary search plus project and tag filters in the page URL:
+The browser loads current public Events. Visitors can share a literal title and summary search, project, tag and optional month. The month applies to each returned page in local time. An Event ending exactly at the start of the month falls outside it. The browser omits the month from service requests.
 
 ```text
 /events/?q=spring&project=thebestestbeehive&tag=event
 ```
 
-The page sends only anonymous, `no-store` requests with cookies omitted and no referrer. Add `https://bigfootds.com` to the deployed MS-LiveOpsConfig `CORS_ALLOWED_ORIGINS` value when releasing the matching events endpoint. CORS is required for this browser feature, unlike the server-to-server news build. The service remains responsible for returning only bounded, explicitly approved event presentation metadata. Staff-only LiveOps editing belongs to a future authenticated administration surface, never this player route.
+The page sends only anonymous, `no-store` requests with cookies omitted and no referrer. Add `https://bigfootds.com` to the deployed MS-LiveOpsConfig `CORS_ALLOWED_ORIGINS` value when releasing the matching events endpoint. CORS is required for this browser feature, unlike the server-to-server news build. The service remains responsible for returning only bounded, explicitly approved event presentation metadata. Staff use the separate authenticated Event editor.
 
 ### Event detail pages
 
 `/events/{eventId}/` is a player-facing, read-only page generated from the same bounded anonymous Events catalogue. The identifier is an opaque `evt_` value supplied by staff; it does not expose a configuration key, revision ID, content hash, reward data, or staff information. Staff retain that identifier when they create a later immutable revision of the same event, so public links keep working when copy or dates change.
 
-`npm run events:sync` calls only `GET /api/v1/events` with a page size of 50, follows its opaque cursors, rejects unexpected fields and malformed data, and atomically replaces the ignored `src/generated/public-events.json` snapshot. `npm run build` runs both the news and Event syncs first. The static host therefore creates pages for Events active at the latest successful build; a new, changed, or expired event can lag the public API until the next successful hourly deployment. This is a deliberate static-host constraint, not a cache policy.
+`npm run events:sync` calls only `GET /api/v1/events` with a page size of 50, follows its opaque cursors, rejects unexpected fields and malformed data, and atomically replaces the ignored `src/generated/public-events.json` snapshot. `npm run build` runs both the news and Event syncs first. The build creates a route for each active Event. The listing links newer runs to `/events/current/?id=…` until the next build supplies a dedicated route. The XML sitemap excludes this lookup route and the Work redirect.
 
-Each deployed detail page anonymously re-checks `GET /api/v1/events/{eventId}` with `no-store`, omitted cookies, and no referrer. If the service reports `404`, the page hides the previously generated copy and tells the visitor the event is no longer available. If the service cannot be reached, it clearly labels the snapshot's current availability as unconfirmed. It never loads a configuration payload or an admin resource in the browser.
+The page requests `GET /api/v1/events/{eventId}` anonymously with `no-store`, omitted cookies and no referrer. Only a matching validated response supplies the title, dates and public copy. A missing, mismatched or unconfirmed response leaves the generic unavailable page visible. Without JavaScript the page gives recovery links and explains why confirmation needs it. The public API supplies current Events only.

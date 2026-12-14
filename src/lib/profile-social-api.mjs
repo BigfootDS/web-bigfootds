@@ -70,6 +70,8 @@ export function createPublicProfileRequest({ apiBaseUrl, displayName }) {
  *
  * The extra pair headers are not an inferred universal service contract. They
  * are specific to the documented MS-Accounts browser boundary.
+ * @param {{ apiBaseUrl?: string, body?: unknown, method: string, pathname: string, session: { accessToken: string, refreshToken: string } }} options
+ * @returns {{ url: URL, init: RequestInit }}
  */
 export function createMsAccountsRequest({ apiBaseUrl, body, method, pathname, session }) {
   if (!['GET', 'PATCH', 'POST'].includes(method) || !['/profiles', '/profiles/me'].includes(pathname)) {

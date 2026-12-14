@@ -10,5 +10,7 @@ import icon from 'astro-icon';
 // https://astro.build/config
 export default defineConfig({
     site: 'https://bigfootds.com',
-    integrations: [mdx(), sitemap(), react({experimentalReactChildren: true}), icon()],
+    integrations: [mdx(), sitemap({
+        filter: (url) => !['/work/', '/events/current/'].includes(new URL(url).pathname),
+    }), react({experimentalReactChildren: true}), icon()],
 });

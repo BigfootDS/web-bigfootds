@@ -111,3 +111,10 @@ test('keeps server details out of rejected and unavailable recovery failures', a
 function isValidationError(error) {
   return error instanceof PasswordRecoveryError && error.kind === 'validation';
 }
+
+test('treats throttling as temporary so a reset link can be retried', async () => {
+  await assert.rejects(completePasswordReset({
+    apiBaseUrl, token: resetToken, password: 'Sample-password-1',
+    fetchImpl: async () => new Response(null,{status:429})
+  }), error => error.kind === 'unavailable');
+});

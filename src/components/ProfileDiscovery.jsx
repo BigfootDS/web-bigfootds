@@ -1,102 +1,101 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { ProfileSocialApiError, createPublicProfileRequest, readPublicProfileResponse } from '../lib/profile-social-api.mjs';
+import { Identity, PublicProfile } from './ProfileIdentity.jsx';
+import '../styles/account.css';
 
-import {
-  ProfileSocialApiError,
-  createPublicProfileRequest,
-  readPublicProfileResponse
-} from '../lib/profile-social-api.mjs';
-import '../styles/profile-discovery.css';
-
-/**
- * Looks up a public-safe MS-Accounts profile by display name.
- *
- * The public API intentionally returns no auth-user ID or relationship state.
- * This component therefore treats its result as presentation data only.
- *
- * @param {{ apiBaseUrl?: string }} props Public MS-Accounts origin.
- * @returns {import('react').ReactNode} Public profile discovery controls.
- */
-export default function ProfileDiscovery({ apiBaseUrl }) {
-  const [profile, setProfile] = useState(undefined);
+/** Exact public lookup. Only display names can appear in a shareable search URL. */
+export default function ProfileDiscovery({ apiBaseUrl, sample = undefined }) {
+  const [name, setName] = useState('');
+  const [profile, setProfile] = useState();
+  const [visiting, setVisiting] = useState(false);
   const [status, setStatus] = useState('Enter a display name to view a public profile.');
+  const generation = useRef(0);
 
   useEffect(() => {
-    const displayName = new URLSearchParams(window.location.search).get('name');
-    if (displayName) void loadProfile(displayName);
-  }, [apiBaseUrl]);
+    if (sample) return;
+    const query = new URLSearchParams(window.location.search).get('name');
+    if (query) {
+      setName(query);
+      void load(query);
+    }
+    return () => {
+      generation.current++;
+    };
+  }, [apiBaseUrl, sample]);
 
-  async function loadProfile(displayName) {
+  async function load(displayName) {
+    const search = ++generation.current;
     setProfile(undefined);
-    if (!apiBaseUrl) {
-      setStatus('Public profiles are not available in this deployment yet.');
-      return;
-    }
-
+    setStatus('Searching…');
     try {
-      const request = createPublicProfileRequest({ apiBaseUrl, displayName });
-      const response = await fetch(request.url, request.init);
-      const nextProfile = await readPublicProfileResponse(response);
-      setProfile(nextProfile);
-      setStatus(`Showing ${nextProfile.displayName}'s public profile.`);
+      let result;
+      if (sample) {
+        result = sample.find((player) => player.displayName.toLowerCase() === displayName.toLowerCase());
+        if (!result) throw new ProfileSocialApiError('not-found');
+      } else {
+        if (!apiBaseUrl) throw new ProfileSocialApiError('unavailable');
+        const request = createPublicProfileRequest({ apiBaseUrl, displayName });
+        result = await readPublicProfileResponse(await fetch(request.url, request.init));
+      }
+      if (generation.current !== search) return;
+      setProfile(result);
+      setStatus('1 matching profile');
     } catch (error) {
-      setStatus(statusForError(error));
+      if (generation.current !== search) return;
+      if (error.kind === 'not-found') setStatus('No public profile matches that display name.');
+      else if (error.kind === 'validation') setStatus('Use a display name between 3 and 32 characters.');
+      else setStatus('Public profiles are unavailable right now. Please try again later.');
     }
   }
 
-  function handleSubmit(event) {
+  function submit(event) {
     event.preventDefault();
-    const displayName = String(new FormData(event.currentTarget).get('name') ?? '');
-    const parameters = new URLSearchParams({ name: displayName });
-    window.history.replaceState({}, '', `/profiles/?${parameters.toString()}`);
-    void loadProfile(displayName);
+    const displayName = name.trim();
+    if (!sample) window.history.replaceState({}, '', '/profiles/?' + new URLSearchParams({ name: displayName }));
+    void load(displayName);
   }
+
+  if (visiting && profile)
+    return (
+      <section className="stack">
+        <h1 className="sr-only">{profile.displayName}’s profile</h1>
+        <PublicProfile profile={profile} />
+        <div>
+          <button onClick={() => setVisiting(false)}>Back to results</button>
+        </div>
+      </section>
+    );
 
   return (
-    <section className="profile-discovery" aria-labelledby="profile-discovery-heading">
-      <h1 id="profile-discovery-heading">Profiles</h1>
-      <p>Find a public BigfootDS profile by display name.</p>
-      <form onSubmit={handleSubmit}>
+    <section className="stack">
+      <h1>Find players</h1>
+      <form className="panel" onSubmit={submit}>
         <label htmlFor="profile-display-name">Display name</label>
-        <input id="profile-display-name" name="name" type="search" minLength="3" maxLength="32" required />
-        <button type="submit">View profile</button>
+        <div className="actions">
+          <input
+            id="profile-display-name"
+            name="name"
+            type="search"
+            minLength={3}
+            maxLength={32}
+            required
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+          />
+          <button className="primary" type="submit">
+            Search
+          </button>
+        </div>
       </form>
-      <p aria-live="polite">{status}</p>
-      {profile && <PublicProfile profile={profile} />}
+      <p role="status">{status}</p>
+      {profile && (
+        <>
+          <Identity profile={profile} size="medium" />
+          <div>
+            <button onClick={() => setVisiting(true)}>Visit {profile.displayName}’s profile</button>
+          </div>
+        </>
+      )}
     </section>
   );
-}
-
-function PublicProfile({ profile }) {
-  return (
-    <article className="public-profile" aria-label={`${profile.displayName} public profile`}>
-      <h2>{profile.displayName}{profile.tag ? ` [${profile.tag}]` : ''}</h2>
-      {profile.nameplate && <p>{profile.nameplate}</p>}
-      {profile.profilePictureBackgroundUrl && (
-        <img alt="" loading="lazy" referrerPolicy="no-referrer" src={profile.profilePictureBackgroundUrl} />
-      )}
-      {profile.profilePictureForegroundUrl && (
-        <img alt={`${profile.displayName}'s profile`} loading="lazy" referrerPolicy="no-referrer" src={profile.profilePictureForegroundUrl} />
-      )}
-      {profile.biography && <p>{profile.biography}</p>}
-      {profile.socialLinks.length > 0 && (
-        <ul aria-label={`${profile.displayName}'s public links`}>
-          {profile.socialLinks.map((link) => (
-            <li key={`${link.sortOrder}-${link.url}`}>
-              <a href={link.url} rel="noreferrer noopener" target="_blank">{link.label ?? link.type}</a>
-            </li>
-          ))}
-        </ul>
-      )}
-    </article>
-  );
-}
-
-function statusForError(error) {
-  if (error instanceof ProfileSocialApiError && error.kind === 'not-found') {
-    return 'No public profile matches that display name.';
-  }
-  if (error instanceof ProfileSocialApiError && error.kind === 'validation') {
-    return 'Use a display name between 3 and 32 characters.';
-  }
-  return 'Public profiles are not available right now. Please try again later.';
 }

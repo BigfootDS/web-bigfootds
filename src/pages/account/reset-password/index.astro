@@ -13,7 +13,7 @@ import PasswordResetPanel from '../../../components/PasswordResetPanel.jsx';
 	</head>
 	<body>
 		<Header />
-		<main>
+		<main class="public account-page">
 			<PasswordResetPanel client:only="react" apiBaseUrl={import.meta.env.PUBLIC_MS_AUTH_BASE_URL} />
 			<noscript>
 				<p>Password reset needs JavaScript to use the secure link. Please enable JavaScript and try again.</p>

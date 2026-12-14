@@ -2,7 +2,7 @@ import { useState } from 'react';
 
 import { BrowserAuthSessionError } from '../lib/browser-auth-session.mjs';
 import { PasswordRecoveryError, requestPasswordReset } from '../lib/password-recovery.mjs';
-import '../styles/password-recovery.css';
+import '../styles/account.css';
 
 const acceptedMessage = 'If an eligible account uses that email, password reset instructions will be sent.';
 
@@ -21,6 +21,7 @@ export default function PasswordResetRequestPanel({ apiBaseUrl }) {
 
   async function handleSubmit(event) {
     event.preventDefault();
+    if (!apiBaseUrl || status.state === 'loading') return;
     const form = event.currentTarget;
     const formData = new FormData(form);
     setStatus({ message: 'Requesting password reset instructions…', state: 'loading' });
@@ -37,26 +38,35 @@ export default function PasswordResetRequestPanel({ apiBaseUrl }) {
     }
   }
 
+  if (status.state === 'accepted')
+    return (
+      <section className="panel account-card">
+        <h1>Check your inbox</h1>
+        <p role="status">{acceptedMessage}</p>
+        <p>You can close this tab.</p>
+      </section>
+    );
+
   return (
-    <section className="password-recovery-panel" aria-labelledby="forgot-password-heading">
-      <h1 id="forgot-password-heading">Reset your password</h1>
-      <p>Enter your account email address and we will send a password-reset link if it is eligible.</p>
+    <section className="panel account-card" aria-labelledby="forgot-password-heading">
+      <h1 id="forgot-password-heading">Forgot your password?</h1>
+      <p>Enter the email address you use for BigfootDS.</p>
+      {!apiBaseUrl && <p>This service is currently unavailable.</p>}
       <form onSubmit={handleSubmit}>
-        <label htmlFor="password-reset-email">Email address</label>
-        <input
-          id="password-reset-email"
-          name="email"
-          type="email"
-          autoComplete="email"
-          maxLength="320"
-          required
-        />
-        <button type="submit" disabled={status.state === 'loading'}>
-          {status.state === 'loading' ? 'Requesting link…' : 'Email password-reset link'}
-        </button>
+        <fieldset disabled={!apiBaseUrl || status.state === 'loading'}>
+          <label htmlFor="password-reset-email">Email address</label>
+          <input id="password-reset-email" name="email" type="email" autoComplete="email" maxLength="320" required />
+          <button type="submit" className="primary" disabled={!apiBaseUrl || status.state === 'loading'}>
+            {status.state === 'loading' ? 'Requesting link…' : 'Send reset email'}
+          </button>
+        </fieldset>
       </form>
-      <p className="password-recovery-status" aria-live="polite">{status.message}</p>
-      <p><a href="/account/">Return to sign in</a></p>
+      <p className="password-recovery-status" aria-live="polite">
+        {status.message}
+      </p>
+      <p>
+        <a href="/account/">Return to sign in</a>
+      </p>
     </section>
   );
 }

@@ -30,12 +30,15 @@ test('retries a rejected profile save once after renewal and keeps the editable 
   render(<AccountProfilePanel apiBaseUrl={accountsBaseUrl} authBaseUrl={authBaseUrl} />);
   await screen.findByRole('heading', { name: 'Your profile' });
 
+  fireEvent.click(screen.getByRole('button', { name: 'Edit profile' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Review changes' }));
   fireEvent.click(screen.getByRole('button', { name: 'Save profile' }));
 
   await screen.findByText('That display name or profile data is already in use. Change it and try again.');
   expect(patchCount).toBe(2);
   expect(verificationCount).toBe(3);
-  expect(screen.getByRole('heading', { name: 'Your profile' })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'Preview your profile' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Edit profile' }));
   expect(screen.getByDisplayValue('Alex')).toBeTruthy();
 
   const patchCalls = calls.filter(({ init, url }) => url.origin === accountsBaseUrl && init.method === 'PATCH');
@@ -89,14 +92,15 @@ test('refreshes profile controls after sign-in on the combined account screen', 
   }));
 
   render(<AccountHub accountsBaseUrl={accountsBaseUrl} authBaseUrl={authBaseUrl} />);
-  expect(await screen.findByRole('heading', { name: 'Your account' })).toBeTruthy();
-  expect(await screen.findByText('Sign in to create or edit your profile.')).toBeTruthy();
+  expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeTruthy();
+  expect(screen.queryByText('Alex')).toBeNull();
 
   fireEvent.change(screen.getByLabelText('Email address'), { target: { value: 'player@example.com' } });
   fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'not-a-real-password' } });
   fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
 
-  expect(await screen.findByRole('heading', { name: 'Your profile', level: 2 })).toBeTruthy();
+  expect(await screen.findByRole('heading', { name: 'Your profile' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Edit profile' }));
   expect(screen.getByDisplayValue('Alex')).toBeTruthy();
 });
 
@@ -114,13 +118,15 @@ test('does not restore a deferred profile response after local sign-out', async 
   }));
 
   render(<AccountHub accountsBaseUrl={accountsBaseUrl} authBaseUrl={authBaseUrl} />);
-  expect(await screen.findByRole('heading', { name: 'Account session' })).toBeTruthy();
+  expect(await screen.findByRole('heading', { name: 'Login sessions' })).toBeTruthy();
   await waitFor(() => expect(fetch).toHaveBeenCalledWith(expect.any(URL), expect.objectContaining({ method: 'GET' })));
 
-  fireEvent.click(screen.getByRole('button', { name: 'Sign out on this browser' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Sign out on this device' }));
   resolveProfileResponse(json(editableProfile));
+  await screen.findByRole("heading", { name: "Sign in" });
 
-  expect(await screen.findByText('Sign in to create or edit your profile.')).toBeTruthy();
+  expect(screen.queryByText('Alex')).toBeNull();
   expect(screen.queryByRole('heading', { name: 'Your profile' })).toBeNull();
   expect(screen.queryByDisplayValue('Alex')).toBeNull();
 });

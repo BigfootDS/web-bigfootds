@@ -13,7 +13,7 @@ test('keeps the password-reset request response generic and sends no browser ses
   render(<PasswordResetRequestPanel apiBaseUrl={apiBaseUrl} />);
 
   fireEvent.change(screen.getByLabelText('Email address'), { target: { value: 'player@example.com' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Email password-reset link' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Send reset email' }));
 
   expect(await screen.findByText('If an eligible account uses that email, password reset instructions will be sent.')).toBeTruthy();
   expect(fetch).toHaveBeenCalledTimes(1);
@@ -32,7 +32,7 @@ test('maps a reset-request rejection to safe validation copy without server deta
   render(<PasswordResetRequestPanel apiBaseUrl={apiBaseUrl} />);
 
   fireEvent.change(screen.getByLabelText('Email address'), { target: { value: 'player@example.com' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Email password-reset link' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Send reset email' }));
 
   expect(await screen.findByText('Enter a valid email address and try again.')).toBeTruthy();
   expect(screen.queryByText('private account detail')).toBeNull();
@@ -43,7 +43,7 @@ test('shows a safe unavailable state when MS-Auth cannot be reached', async () =
   render(<PasswordResetRequestPanel apiBaseUrl={apiBaseUrl} />);
 
   fireEvent.change(screen.getByLabelText('Email address'), { target: { value: 'player@example.com' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Email password-reset link' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Send reset email' }));
 
   expect(await screen.findByText('Password reset is not available right now. Please try again later.')).toBeTruthy();
   expect(screen.queryByText('private network detail')).toBeNull();
@@ -67,19 +67,19 @@ test('strips a valid reset fragment before rendering and keeps it out of UI text
   expect(screen.getByRole('heading', { name: 'Choose a new password' })).toBeTruthy();
   expect(document.body.textContent).not.toContain(resetToken);
 
-  fireEvent.change(screen.getByLabelText('New password'), { target: { value: 'new-not-a-real-password' } });
+  fireEvent.change(screen.getByLabelText('New password'), { target: { value: 'Sample-password-123' } });
   fireEvent.change(screen.getByLabelText('Confirm new password'), { target: { value: 'does-not-match' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Save new password' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Reset password' }));
   expect(await screen.findByText('Enter a new password and a matching confirmation.')).toBeTruthy();
   expect(fetch).not.toHaveBeenCalled();
 
-  fireEvent.change(screen.getByLabelText('Confirm new password'), { target: { value: 'new-not-a-real-password' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Save new password' }));
+  fireEvent.change(screen.getByLabelText('Confirm new password'), { target: { value: 'Sample-password-123' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Reset password' }));
   expect(await screen.findByRole('heading', { name: 'Password reset complete' })).toBeTruthy();
 
   const [url, init] = fetch.mock.calls[0];
   expect(url.href).toBe('https://auth.bigfootds.dev/v1/users/public/password-resets');
-  expect(JSON.parse(init.body)).toEqual({ password: 'new-not-a-real-password', token: resetToken });
+  expect(JSON.parse(init.body)).toEqual({ password: 'Sample-password-123', token: resetToken });
   expect(init.credentials).toBe('omit');
   expect(init.referrerPolicy).toBe('no-referrer');
   expect(document.body.textContent).not.toContain(resetToken);
@@ -90,4 +90,23 @@ test('offers a recovery link from the signed-out sign-in controls', async () => 
 
   const link = await screen.findByRole('link', { name: 'Forgot your password?' });
   expect(link.getAttribute('href')).toBe('/account/forgot-password/');
+});
+
+test('keeps a weak-password retry local and retires a rejected reset link', async () => {
+  window.history.replaceState(null, '', '/account/reset-password/#token=' + resetToken);
+  vi.stubGlobal('fetch', vi.fn(async () => new Response('private error', { status: 400 })));
+  render(<PasswordResetPanel apiBaseUrl={apiBaseUrl} />);
+  const submit = value => {
+    for (const field of ['New password', 'Confirm new password']) {
+      fireEvent.change(screen.getByLabelText(field), { target: { value } });
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Reset password' }));
+  };
+  submit('weak-password');
+  expect(fetch).not.toHaveBeenCalled();
+  submit('Sample-password-123');
+  await screen.findByRole('heading', { name: 'Request a new reset link' });
+  expect(screen.queryByLabelText('New password')).toBeNull();
+  expect(document.body.textContent).not.toContain('private error');
+  expect(window.location.hash).toBe('');
 });

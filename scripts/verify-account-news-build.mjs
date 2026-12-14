@@ -124,7 +124,12 @@ try {
     assert.ok(!feed.includes(`/news/${slug}/`));
   }
   assert.ok(feed.includes('Fixture &amp; summary'));
-  for (const route of ['register', 'verify-email']) {
+  for (const file of await readdir(resolve(root, 'dist/_astro'))) {
+    if (!file.endsWith('.js')) continue;
+    const script = await readFile(resolve(root, 'dist/_astro', file), 'utf8');
+    assert.ok(!script.includes('SAMPLEFRIEND') && !script.includes('Explore a fictional account'), 'Development account preview leaked into the build');
+  }
+  for (const route of ['', 'register', 'verify-email', 'forgot-password', 'reset-password']) {
     const html = await readFile(resolve(root, `dist/account/${route}/index.html`), 'utf8');
     assert.ok(html.includes('<noscript>'));
     assert.ok(!html.includes('type="password"') && !html.includes('name="code"'), 'An onboarding form was prerendered');
@@ -137,7 +142,7 @@ try {
   }
   assert.equal(requests.length, 2, 'The build requested an unexpected service path');
   assert.ok(requests.every((path) => path.startsWith('/api/v1/news?') || path.startsWith('/api/v1/events?')), 'An editorial request ran during static build');
-  console.log('Fixture build passed: public pages, Projects, current Event fallback, News galleries/redirects/RSS, two client-only onboarding pages, two staff Event shells and no editorial build calls.');
+  console.log('Fixture build passed: public pages, Projects, current Event fallback, News galleries/redirects/RSS, five client-only account pages, two staff Event shells and no editorial build calls.');
 } finally {
   await new Promise((resolveClose) => server.close(resolveClose));
 }

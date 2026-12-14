@@ -180,3 +180,21 @@ test('treats malformed or unknown 403 error bodies as ordinary rejections withou
     assert.equal(storage.getItem(BROWSER_AUTH_SESSION_STORAGE_KEY), null);
   }
 });
+
+test('a late verification cannot undo local sign-out or clear a different login', async () => {
+  const storage = new MemoryStorage();
+  const newer = { accessToken: 'access.next', refreshToken: 'refresh.next' };
+  for (const ok of [true, false]) {
+    writeStoredBrowserAuthSession(storage, { accessToken: 'access.old', refreshToken: 'refresh.old' });
+    const session = await verifyStoredBrowserAuthSession({
+      apiBaseUrl: 'https://auth.example.test', storage,
+      fetchImpl: async () => {
+        if (ok) clearStoredBrowserAuthSession(storage);
+        else writeStoredBrowserAuthSession(storage, newer);
+        return Response.json({ accessToken: 'late.token' }, { status: ok ? 200 : 401 });
+      }
+    });
+    assert.equal(session, undefined);
+    assert.deepEqual(readStoredBrowserAuthSession(storage), ok ? undefined : newer);
+  }
+});

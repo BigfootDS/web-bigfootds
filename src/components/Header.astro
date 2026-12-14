@@ -28,6 +28,14 @@ import { PRIMARY_NAVIGATION_LINKS } from '../lib/primary-navigation.mjs';
 			</div>
 		</div>
 	</nav>
+	<dialog id="menu-confirm" class="panel" aria-labelledby="menu-confirm-title">
+		<h2 id="menu-confirm-title">Sign out on this device?</h2>
+		<p>Other devices will stay signed in.</p>
+		<form method="dialog" class="actions">
+			<button value="cancel" autofocus>Cancel</button>
+			<button value="confirm" class="primary">Sign out on this device</button>
+		</form>
+	</dialog>
 </header>
 <script>
 	import { BROWSER_AUTH_SESSION_STORAGE_KEY, clearStoredBrowserAuthSession, readStoredBrowserAuthSession } from '../lib/browser-auth-session.mjs';
@@ -89,7 +97,7 @@ import { PRIMARY_NAVIGATION_LINKS } from '../lib/primary-navigation.mjs';
 	toggle.hidden = false;
 	toggle.addEventListener('click', () => menu(destinations.dataset.open !== 'true'));
 	window.addEventListener('keydown', (event) => {
-		if (event.key === 'Escape' && destinations.dataset.open === 'true') {
+		if (event.key === 'Escape' && !confirmLogout.open && destinations.dataset.open === 'true') {
 			menu(false);
 			toggle.focus();
 		}
@@ -99,7 +107,13 @@ import { PRIMARY_NAVIGATION_LINKS } from '../lib/primary-navigation.mjs';
 	window.addEventListener('storage', ({ key }) => {
 		if ((!key || key === BROWSER_AUTH_SESSION_STORAGE_KEY) && destinations.dataset.open === 'true') void showAccount();
 	});
+	const confirmLogout = document.querySelector<HTMLDialogElement>('#menu-confirm')!;
 	logout.addEventListener('click', () => {
+		confirmLogout.returnValue = '';
+		confirmLogout.showModal();
+	});
+	confirmLogout.addEventListener('close', () => {
+		if (confirmLogout.returnValue !== 'confirm') return;
 		try {
 			clearStoredBrowserAuthSession(localStorage);
 			location.reload();

@@ -6,6 +6,7 @@ import {
   createMsAccountsRequest,
   createMsUserRelationsRequest,
   createPublicProfileRequest,
+  createRelationshipProfileRequest,
   readEditableProfile,
   readEditableProfileResponse,
   readRelationshipPage,
@@ -137,3 +138,15 @@ function isInvalidResponseError(error) {
 function isNotFoundError(error) {
   return error instanceof ProfileSocialApiError && error.kind === 'not-found';
 }
+
+test('only sends a bounded relationship identifier to the anonymous public profile route', () => {
+  const lookup = id => createRelationshipProfileRequest({ apiBaseUrl: accountsBaseUrl, id });
+  for (const id of ['', '..', '.', 'a/b', 'a?name', 'a#b', 'a'.repeat(129), null]) {
+    assert.throws(() => lookup(id), error => error.kind === 'validation');
+  }
+  const { url, init } = lookup('friend-1');
+  assert.equal(url.href, 'https://accounts.bigfootds.dev/profiles/by-auth-user/friend-1');
+  assert.equal(init.credentials, 'omit');
+  assert.equal(init.redirect, 'error');
+  assert.deepEqual(init.headers, { accept: 'application/json' });
+});

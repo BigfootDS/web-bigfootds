@@ -25,3 +25,8 @@ afterEach(() => {
   window.localStorage.clear();
   vi.unstubAllGlobals();
 });
+
+// JSDOM has no modal top layer. Browser checks cover focus and native Escape handling.
+HTMLDialogElement.prototype.showModal ??= function showModal() {
+  this.open = true;
+};

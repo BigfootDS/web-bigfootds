@@ -52,15 +52,30 @@ export function readPublicProfileServiceBaseUrl(value) {
  * browser token and an untrusted display name cannot escape its path segment.
  */
 export function createPublicProfileRequest({ apiBaseUrl, displayName }) {
-  const safeDisplayName = readDisplayName(displayName);
+  return publicRequest(apiBaseUrl, encodeURIComponent(readDisplayName(displayName)));
+}
+
+/**
+ * Resolve only an ID already supplied by an authenticated relationship list.
+ * The public projection never needs a token. Do not use it to discover targets.
+ */
+export function createRelationshipProfileRequest({ apiBaseUrl, id }) {
+  if (typeof id !== 'string' || !/^[A-Za-z0-9._~-]{1,128}$/.test(id) || id === '.' || id === '..') {
+    throw new ProfileSocialApiError('validation');
+  }
+  return publicRequest(apiBaseUrl, 'by-auth-user/' + id);
+}
+
+function publicRequest(apiBaseUrl, path) {
   return {
     init: {
       cache: 'no-store',
       credentials: 'omit',
+      redirect: 'error',
       headers: { accept: 'application/json' },
       referrerPolicy: 'no-referrer'
     },
-    url: new URL(`/profiles/${encodeURIComponent(safeDisplayName)}`, readPublicProfileServiceBaseUrl(apiBaseUrl))
+    url: new URL(`/profiles/${path}`, readPublicProfileServiceBaseUrl(apiBaseUrl))
   };
 }
 

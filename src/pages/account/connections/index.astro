@@ -8,12 +8,13 @@ import RelationshipPanel from '../../../components/RelationshipPanel.jsx';
 <!doctype html>
 <html lang="en">
 	<head>
-		<BaseHead title="Connections" description="Manage your BigfootDS friendships and blocks." />
+		<BaseHead title="Friends" description="Manage your BigfootDS friendships and blocks." />
 	</head>
 	<body>
 		<Header />
-		<main>
-			<RelationshipPanel client:load apiBaseUrl={import.meta.env.PUBLIC_MS_USERRELATIONS_BASE_URL} authBaseUrl={import.meta.env.PUBLIC_MS_AUTH_BASE_URL} />
+		<main class="public account-page">
+			<RelationshipPanel client:load accountsBaseUrl={import.meta.env.PUBLIC_MS_ACCOUNTS_BASE_URL}
+				apiBaseUrl={import.meta.env.PUBLIC_MS_USERRELATIONS_BASE_URL} authBaseUrl={import.meta.env.PUBLIC_MS_AUTH_BASE_URL} />
 		</main>
 		<Footer />
 	</body>

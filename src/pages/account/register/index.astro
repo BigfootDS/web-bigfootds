@@ -12,8 +12,8 @@ import AccountRegistrationPanel from '../../../components/AccountRegistrationPan
   </head>
   <body>
     <Header />
-    <main>
-      <AccountRegistrationPanel client:only="react" apiBaseUrl={import.meta.env.PUBLIC_MS_AUTH_BASE_URL} />
+    <main class="public account-page">
+      <AccountRegistrationPanel client:only="react" showLayout={import.meta.env.DEV} apiBaseUrl={import.meta.env.PUBLIC_MS_AUTH_BASE_URL} />
       <noscript><p>Account creation needs JavaScript to send a secure request. Please enable JavaScript and try again.</p></noscript>
     </main>
     <Footer />

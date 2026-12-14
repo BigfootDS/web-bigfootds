@@ -23,7 +23,7 @@ The repository of this front-end web-app is publicly visible since it holds no A
 
 ## Core website journeys
 
-The BigfootDS wordmark links to Home. The header links to About, News, Events, Projects and Account. On phones, Menu shows the account area and the main destinations. With a saved session it requests the owner’s display name, picture and nameplate from MS-Accounts when opened. Sign out clears this device’s local session. Profile lookup and staff administration stay outside the main menu.
+The BigfootDS wordmark links to Home. The header links to About, News, Events, Projects and Account. On phones, Menu shows the account area and the main destinations. With a saved session it requests the owner’s display name, picture and nameplate from MS-Accounts when opened. Sign out asks for confirmation before clearing this browser’s local session. Profile lookup and staff administration stay outside the main menu.
 
 Home lists up to three published stories beside up to three games. Phones show News first. An empty News snapshot hides the column. Roboto ships with the site, with Noto Sans JP for Japanese text. Instants display in local time with a UTC fallback. Hover, focus or tap a time to see UTC. A date such as a project release keeps its published day.
 
@@ -35,11 +35,19 @@ Use `/sitemap/` for the public directory and `/sitemap-index.xml` for crawlers. 
 
 Search matches titles and descriptions. The `availability` filter uses the presence of a publication date. The `sort` parameter orders each shelf by newest, oldest or title. **View all** expands a shelf. Applying a filter shows all matches. Without JavaScript the complete directory is visible.
 
+## Trying Account locally
+
+Run `npm run dev` and open `/account/?preview=1` on the printed address. The development preview uses a fictional account. Try profile setup, edit River, search for Ash, manage requests, try the displayed sample code and compare sign-out choices. Refresh to reset. Preview actions use memory only. They never use the browser's saved account or the account services. The fixture build checks that preview data stays out of the deployment.
+
+The local branch lacks the Windows checkout's remote session and friend code clients. Only this browser can sign out through the current Account screen. Keep the shared ID fallback separate from codes. The code preview offers copy on issue, replacement and revocation. A code cannot be copied again after leaving the panel. Reconcile both clients before release.
+
 ## Browser account sessions
 
 `/account/` is the direct-client account-management screen. It brings the MS-Auth sign-in controls and the MS-Accounts self-profile editor together without merging their responsibilities. On a successful sign-in it retains only the returned access-token and refresh-token pair in the visitor's `localStorage`; the password, email, raw service errors, and tokens do not belong in the URL, static output, rendered HTML, analytics, or browser-visible error copy. Sign-out removes the local pair only. MS-Auth remains responsible for the persisted refresh-token state, while MS-Accounts remains responsible for profile data.
 
 This follows the selected BigfootDS client model, not a cookie or session-broker model. Browser storage is readable by same-origin JavaScript, so an XSS defect has a larger impact than with an HttpOnly cookie. Keep authenticated surfaces free of unreviewed third-party scripts, and follow the [OWASP HTML5 Security Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/HTML5_Security_Cheat_Sheet.html) when extending this boundary. The static GitHub Pages deployment cannot presently configure response security headers, so a reviewed edge or hosting-level Content Security Policy remains a required hardening follow-up. Do not add a permissive meta policy as a substitute.
+
+Only the sign-in form appears while signed out. Failed sign-in keeps the email and clears the password. When another tab changes or ends the login, Account hides the owner data. A late verification response cannot restore a removed pair or replace a newer one. Sign-out requires confirmation on Account and in the mobile menu.
 
 The account island does not attempt the current OAuth flow. Its existing redirect transport places an access token in an OAuth `state` query value, which conflicts with this website's no-token-in-URL rule. A separate reviewed OAuth redesign is required before an OAuth callback is added here.
 
@@ -52,7 +60,7 @@ npm run dev
 
 The production value derives from the existing canonical GitHub organisation variable `MS_AUTH_BASE_URL`; do not create a second unrelated base-URL variable. The Pages workflow maps it to Astro's public `PUBLIC_MS_AUTH_BASE_URL` build value. MS-Auth still needs the exact deployment value `CORS_ALLOWED_ORIGINS=https://bigfootds.com` before a browser request can succeed. Use the exact HTTPS origin, no wildcard, path, or trailing route. The browser requests omit cookies, disable caching, and use [a no-referrer policy](https://developer.mozilla.org/en-US/docs/Web/Security/Practical_implementation_guides/Referrer_policy).
 
-At this foundation stage, the browser sends a token pair only to MS-Auth:
+MS-Auth handles sign-in and verification. The profile and relationship sections below cover the other services that receive a pair.
 
 | Action | Request contract |
 | --- | --- |
@@ -89,7 +97,7 @@ The request screen sends `POST /v1/users/public/password-reset-requests` with JS
 
 MS-Auth sends its one-time reset token in the link fragment, shaped like `/account/reset-password/#token=<opaque-token>`. A browser does not include the fragment in an HTTP request, but the reset page still removes it from the current history entry as its client-only component starts. It retains the validated token only in component memory, never in local storage, page HTML, a query string, analytics, or a referrer. It then sends `POST /v1/users/public/password-resets` with JSON `{ "token": "...", "password": "..." }` using omitted cookies, `no-store`, an error-on-redirect policy, and no referrer.
 
-The website checks that password confirmation matches before the request, but MS-Auth owns the actual password-policy, token-expiry, single-use, and refresh-token-revocation decisions. A successful reset does not sign the visitor in. They return to `/account/` and sign in with the new password. The security constraints follow the [OWASP Forgot Password Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Forgot_Password_Cheat_Sheet.html).
+The website checks the displayed password rules and matching confirmation before the request. MS-Auth owns the actual password-policy, token-expiry, single-use, and refresh-token-revocation decisions. A successful reset does not sign the visitor in. They return to `/account/` and sign in with the new password. The security constraints follow the [OWASP Forgot Password Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Forgot_Password_Cheat_Sheet.html).
 
 ## Profiles and connections
 
@@ -97,7 +105,13 @@ The website checks that password confirmation matches before the request, but MS
 
 `/account/profile/` remains a compatibility URL and immediately directs visitors to `/account/`; it is not a separate primary journey. The self-profile editor sends the selected access token as `Authorization: Bearer`, `accessToken`, and sends `refreshToken` alongside it. MS-Accounts retains its established bearer validation and does not persist or forward the browser refresh token. The editor submits only MS-Accounts' editable fields: display name, biography, nameplate, profile-picture layer URLs, tag, and the complete visibility-aware social-link collection.
 
-`/account/connections/` is separate because relationships are owned by MS-UserRelations, not profile data. Its requests send the pair in `accessToken` and `refreshToken` headers, without a client `Authorization` header; that service derives the caller through its MS-Auth introspection boundary. The existing relationship API exposes opaque account IDs only. Public profile data intentionally cannot map a display name to such an ID, so friend and block actions require an account ID shared through another agreed product flow. The website does not infer a relationship from a profile or expose a public friends list.
+First-time setup keeps display name, picture and nameplate in memory until the final preview. The existing editor also supports optional About me text and ordered social links. The preview omits private links and blank biographies. Save creates the profile with `POST /profiles` and applies its layers with `PATCH /profiles/me`. A failed second step can retry the update in place. The six starter images live under `public/profiles/`. Store the canonical HTTPS URLs in the two existing picture fields. The website uses the background behind the nameplate and the foreground as the portrait. Custom HTTPS URLs remain available.
+
+Find players shows one exact match before opening the public view. The owner alone gets an optional friend count from UserRelations. Public lookup has no activity or count fields. No account ID, game settings, requests or staff actions appear there.
+
+`/account/connections/` is separate because relationships are owned by MS-UserRelations, not profile data. Its requests send the pair in `accessToken` and `refreshToken` headers, without a client `Authorization` header; that service derives the caller through its MS-Auth introspection boundary. The relationship API returns opaque account IDs. Visible friends and pending requests use anonymous `GET /profiles/by-auth-user/:authUserId` lookups to show public nameplates. Blocked accounts skip this lookup. Missing profiles leave the ID and actions available. Changing lists cancels unfinished lookups. Public profile data intentionally cannot map a display name to such an ID, so friend and block actions require an account ID shared through another agreed product flow. The website does not infer a relationship from a profile or expose a public friends list.
+
+Friends shows the four counts and the first service page for each list. Delete request sends a decline. Block is separate and needs confirmation. Accept, remove, cancel and unblock act on the selected entry. A rejected read can renew once. Changes are never replayed automatically. See `test/account-views.component.test.jsx` and `test/profile-social-panels.component.test.jsx` for the service fixtures and failure cases.
 
 These browser routes fail closed as unavailable when their public build value is absent. The Pages workflow now maps the existing canonical organisation variables into `PUBLIC_MS_ACCOUNTS_BASE_URL` and `PUBLIC_MS_USERRELATIONS_BASE_URL`. They are Astro build details, not new organisation variables. Before release, configure each deployed service's exact `CORS_ALLOWED_ORIGINS` for `https://bigfootds.com` through a separately approved operational change. The Accounts workflow's source mapping is prepared in the companion release branch; MS-UserRelations already supports the variable. Keep MS-Auth's exact origin configuration in place as well. All three browser callers omit cookies, use `no-store`, and apply a no-referrer policy.
 

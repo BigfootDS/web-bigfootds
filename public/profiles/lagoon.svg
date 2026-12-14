@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 200" preserveAspectRatio="xMaxYMid slice">
+  <rect width="720" height="200" fill="#1dabb6"/>
+  <circle cx="580" cy="88" r="48" fill="#ffebbc"/>
+  <path fill="#077684" d="M0 100Q100 0 300 110T580 120Q640 72 720 22V200H0"/>
+  <path fill="#084354" d="M0 30Q130 155 300 122T560 148Q650 176 720 85V200H0"/>
+</svg>

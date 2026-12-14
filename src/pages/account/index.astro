@@ -12,12 +12,14 @@ import Header from '../../components/Header.astro';
 	</head>
 	<body>
 		<Header />
-		<main>
+		<main class="public account-page">
 			<AccountHub
-				client:load
+				client:only="react"
+				relationsBaseUrl={import.meta.env.PUBLIC_MS_USERRELATIONS_BASE_URL}
 				accountsBaseUrl={import.meta.env.PUBLIC_MS_ACCOUNTS_BASE_URL}
 				authBaseUrl={import.meta.env.PUBLIC_MS_AUTH_BASE_URL}
 			/>
+			<noscript>Enable JavaScript to sign in and manage your account.</noscript>
 		</main>
 		<Footer />
 	</body>

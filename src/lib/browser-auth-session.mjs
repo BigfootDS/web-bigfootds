@@ -255,13 +255,21 @@ export async function verifyStoredBrowserAuthSession(input) {
 
   if (!response.ok) {
     const error = await readResponseError(response);
+    if (!isCurrentSession(input.storage, current)) return undefined;
     if (error.kind === 'rejected' || error.kind === 'verification-required') clearStoredBrowserAuthSession(input.storage);
     throw error;
   }
 
   const renewedSession = await readTokenPairResponse(response, current.refreshToken);
+  if (!isCurrentSession(input.storage, current)) return undefined;
   writeStoredBrowserAuthSession(input.storage, renewedSession);
   return renewedSession;
+}
+
+/** A late response must never restore a signed-out session or replace a newer login. */
+export function isCurrentSession(storage, expected) {
+  const saved = readStoredBrowserAuthSession(storage);
+  return saved?.accessToken === expected.accessToken && saved?.refreshToken === expected.refreshToken;
 }
 
 async function sendRequest(fetchImpl = fetch, request) {

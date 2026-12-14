@@ -1,39 +1,37 @@
-import { useCallback, useState } from 'react';
-
+import { lazy, Suspense } from 'react';
 import AccountProfilePanel from './AccountProfilePanel.jsx';
 import BrowserAuthSessionPanel from './BrowserAuthSessionPanel.jsx';
-import '../styles/account-hub.css';
+import '../styles/account.css';
 
-/**
- * Composes the two services that make up a visitor's self-management screen.
- *
- * MS-Auth still owns credentials and MS-Accounts still owns profile fields.
- * The local revision counter gives the profile panel a reason to re-check its
- * own authenticated API after a sign-in or local sign-out, without exposing
- * session material to the hub or altering either service's token contract.
- *
- * @param {{ accountsBaseUrl?: string, authBaseUrl?: string }} props Public build-time service origins.
- * @returns {import('react').ReactNode} Account management screen.
- */
-export default function AccountHub({ accountsBaseUrl, authBaseUrl }) {
-  const [sessionRevision, setSessionRevision] = useState(0);
-  const handleSessionChange = useCallback(() => setSessionRevision((revision) => revision + 1), []);
+const Preview = import.meta.env.DEV ? lazy(() => import('./AccountPreview.jsx')) : null;
 
+/** Mount private controls only after MS-Auth accepts the browser session. */
+export default function AccountHub({ accountsBaseUrl, authBaseUrl, relationsBaseUrl }) {
+  if (Preview && new URLSearchParams(window.location.search).get('preview') === '1') {
+    return (
+      <Suspense fallback={<p>Loading preview…</p>}>
+        <Preview />
+      </Suspense>
+    );
+  }
   return (
-    <section className="account-hub" aria-labelledby="account-hub-heading">
-      <header>
-        <h1 id="account-hub-heading">Your account</h1>
-        <p>Manage your sign-in and the details people can see about you in one place.</p>
-      </header>
-      <div className="account-hub-panels">
-        <BrowserAuthSessionPanel apiBaseUrl={authBaseUrl} onSessionChange={handleSessionChange} />
-        <AccountProfilePanel
-          apiBaseUrl={accountsBaseUrl}
-          authBaseUrl={authBaseUrl}
-          headingLevel={2}
-          sessionRevision={sessionRevision}
-        />
-      </div>
-    </section>
+    <>
+      {Preview && !authBaseUrl && (
+        <p className="preview-note">
+          <a href="/account/?preview=1">Explore a fictional account</a> · Local preview only
+        </p>
+      )}
+      <BrowserAuthSessionPanel apiBaseUrl={authBaseUrl}>
+        {(onSignOut) => (
+          <AccountProfilePanel
+            onSignOut={onSignOut}
+            verified
+            apiBaseUrl={accountsBaseUrl}
+            authBaseUrl={authBaseUrl}
+            relationsBaseUrl={relationsBaseUrl}
+          />
+        )}
+      </BrowserAuthSessionPanel>
+    </>
   );
 }

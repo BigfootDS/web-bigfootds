@@ -44,13 +44,13 @@ test('completes signup, verification, sign-in, profile creation/editing and reco
   let view = render(<AccountRegistrationPanel apiBaseUrl={apiBaseUrl} />);
   fillRegistration();
   fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
-  await screen.findByRole('heading', { name: 'Check your email' });
+  await screen.findByRole('heading', { name: 'Check your inbox' });
   expect(window.localStorage.getItem(BROWSER_AUTH_SESSION_STORAGE_KEY)).toBeNull();
   expect(screen.getByRole('link', { name: 'Enter or request a verification code' }).getAttribute('href')).toBe('/account/verify-email/');
   view.unmount();
 
   view = render(<EmailVerificationPanel apiBaseUrl={apiBaseUrl} />);
-  fireEvent.change(screen.getByLabelText('Verification code'), { target: { value: code } });
+  fireEvent.change(screen.getByLabelText('Code from your email'), { target: { value: code } });
   fireEvent.click(screen.getByRole('button', { name: 'Verify email' }));
   await screen.findByRole('heading', { name: 'Email verified' });
   expect(window.localStorage.getItem(BROWSER_AUTH_SESSION_STORAGE_KEY)).toBeNull();
@@ -62,30 +62,37 @@ test('completes signup, verification, sign-in, profile creation/editing and reco
   fireEvent.change(screen.getByLabelText('Email address'), { target: { value: email } });
   fireEvent.change(screen.getByLabelText('Password'), { target: { value: password } });
   fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
-  await screen.findByRole('heading', { name: 'Create your profile' });
+  await screen.findByRole('heading', { name: 'Choose a display name' });
   fireEvent.change(screen.getByLabelText('Display name'), { target: { value: 'Fixture Player' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Create profile' }));
+  for (const name of ['Next · Picture', 'Next · Nameplate', 'Review profile']) {
+    fireEvent.click(screen.getByRole('button', { name }));
+  }
+  expect(profile).toBeUndefined();
+  fireEvent.click(screen.getByRole('button', { name: 'Save profile' }));
   await screen.findByRole('heading', { name: 'Your profile' });
-  fireEvent.change(screen.getByLabelText('Biography'), { target: { value: 'Fixture biography' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Edit profile' }));
+  fireEvent.change(screen.getByLabelText(/About me/), { target: { value: 'Fixture biography' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Review changes' }));
   fireEvent.click(screen.getByRole('button', { name: 'Save profile' }));
   await waitFor(() => expect(profile.biography).toBe('Fixture biography'));
   expect(JSON.parse(window.localStorage.getItem(BROWSER_AUTH_SESSION_STORAGE_KEY)))
     .toEqual({ accessToken: 'access.renewed', refreshToken: 'refresh.current' });
-  fireEvent.click(screen.getByRole('button', { name: 'Sign out on this browser' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Sign out on this device' }));
   await screen.findByRole('button', { name: 'Sign in' });
   expect(window.localStorage.getItem(BROWSER_AUTH_SESSION_STORAGE_KEY)).toBeNull();
   view.unmount();
 
   view = render(<PasswordResetRequestPanel apiBaseUrl={apiBaseUrl} />);
   fireEvent.change(screen.getByLabelText('Email address'), { target: { value: email } });
-  fireEvent.click(screen.getByRole('button', { name: 'Email password-reset link' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Send reset email' }));
   await screen.findByText('If an eligible account uses that email, password reset instructions will be sent.');
   view.unmount();
   window.history.replaceState(null, '', `/account/reset-password/#token=${resetToken}`);
   view = render(<PasswordResetPanel apiBaseUrl={apiBaseUrl} />);
   fireEvent.change(screen.getByLabelText('New password'), { target: { value: password } });
   fireEvent.change(screen.getByLabelText('Confirm new password'), { target: { value: password } });
-  fireEvent.click(screen.getByRole('button', { name: 'Save new password' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Reset password' }));
   await screen.findByRole('heading', { name: 'Password reset complete' });
   expect(window.location.hash).toBe('');
   expect(window.localStorage.getItem(BROWSER_AUTH_SESSION_STORAGE_KEY)).toBeNull();
@@ -108,7 +115,7 @@ test('prevents duplicate pending signup, clears the form and does not store sign
   expect(fetch).toHaveBeenCalledTimes(1);
   expect(screen.getByLabelText('Password').closest('fieldset').disabled).toBe(true);
   finish(json({ accessToken: 'discard', refreshToken: 'discard' }));
-  await screen.findByRole('heading', { name: 'Check your email' });
+  await screen.findByRole('heading', { name: 'Check your inbox' });
   expect(screen.queryByDisplayValue(password)).toBeNull();
   expect(window.localStorage.getItem(BROWSER_AUTH_SESSION_STORAGE_KEY)).toBeNull();
 });
@@ -132,7 +139,7 @@ test('allows retry after verification rejection or unavailability without exposi
     .mockRejectedValueOnce(new Error('private-network-detail'))
     .mockResolvedValueOnce(json({ message: 'Email verified successfully.' })));
   render(<EmailVerificationPanel apiBaseUrl={apiBaseUrl} />);
-  fireEvent.change(screen.getByLabelText('Verification code'), { target: { value: 'a012bcdea012bcdea012bcdea012bcde' } });
+  fireEvent.change(screen.getByLabelText('Code from your email'), { target: { value: 'a012bcdea012bcdea012bcdea012bcde' } });
   fireEvent.click(screen.getByRole('button', { name: 'Verify email' }));
   await screen.findByText(/That code could not be verified/);
   fireEvent.click(screen.getByRole('button', { name: 'Verify email' }));
@@ -164,9 +171,9 @@ test('supports safe resend without signup, storage or repeated pending submissio
   let finish;
   vi.stubGlobal('fetch', vi.fn(() => new Promise((resolve) => { finish = resolve; })));
   render(<EmailVerificationPanel apiBaseUrl={apiBaseUrl} />);
-  expect(screen.getByLabelText('Verification code').maxLength).toBe(32);
+  expect(screen.getByLabelText('Code from your email').maxLength).toBe(32);
   fireEvent.change(screen.getByLabelText('Registered email address'), { target: { value: email } });
-  const form = screen.getByRole('button', { name: 'Email a new verification code' }).closest('form');
+  const form = screen.getByRole('button', { name: 'Send a new code' }).closest('form');
   fireEvent.submit(form); fireEvent.submit(form);
   expect(fetch).toHaveBeenCalledTimes(1);
   const [url, init] = fetch.mock.calls[0];
@@ -185,7 +192,7 @@ test('shows resend throttling and verification-required sign-in guidance without
   vi.stubGlobal('fetch', vi.fn(async () => new Response('private-email-detail', { status: 429 })));
   const view = render(<EmailVerificationPanel apiBaseUrl={apiBaseUrl} />);
   fireEvent.change(screen.getByLabelText('Registered email address'), { target: { value: email } });
-  fireEvent.click(screen.getByRole('button', { name: 'Email a new verification code' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Send a new code' }));
   await screen.findByText(/Too many verification requests/);
   expect(document.body.textContent).not.toContain('private-email-detail');
   view.unmount();

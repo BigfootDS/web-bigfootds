@@ -2,9 +2,9 @@
 
 [Open the Pencil document](BigfootDS-Main.epgz) · [View the page map](previews/M00.png) · [Website References and Inspirations](../../../web-bigfootds-wiki/src/content/docs/reference/website-references-and-inspirations.md)
 
-**Design review 05 · 14 December 2026**
+**Design review 06 · 14 December 2026**
 
-Start at [M00](previews/M00.png). The map links to 133 other pages, including the A14 routing note. The review now covers Main through F28. The 100 answers from P24 onwards remain beside the original questions. Use **Add a note here…** for another pass. P04 still holds the earlier P06 note.
+Start at [M00](previews/M00.png). The map links to 133 pages, including the A14 routing note. The latest pass covers A31, A32, T30 and F29–F36. The yellow **Review** boxes are ready for new comments. Read previous answers in the dark **Latest note** and **Earlier note** boxes below **Related views**. P04 still holds the earlier P06 note.
 
 ## Check the revised journeys
 
@@ -14,8 +14,8 @@ Start at [M00](previews/M00.png). The map links to 133 other pages, including th
 | [Create account](previews/A05.png) | Read the password rule between its label and input. Compare the same picture at profile, search and reply sizes in [A25](previews/A25.png) and [A26](previews/A26.png). |
 | [My profile](previews/A02.png) | Compare [public](previews/A28.png) and [authorised staff](previews/A31.png) views of River. Only the owner gets game settings. Look for the friend count in all three and incoming requests in Friends. |
 | [Incoming requests](previews/A16.png) | **Delete request** opens [A32](previews/A32.png). The count drops to zero. Compare **Block** on the original request. [Find players](previews/A21.png) looks up public profiles by display name. Friend codes have their own input. |
-| [Edit Event](previews/T24.png) | Cancel after editing the title. [Keep editing](previews/T30.png) returns to the draft. Discard goes back to the saved run. [T10](previews/T10.png) deals only with updates already scheduled. [T19](previews/T19.png) allows independent Events to share dates. |
-| [Forum](previews/F05.png) | Find the newest discussion in a category, then compare both authors and timestamps on [F06](previews/F06.png). On [F10](previews/F10.png), hide and unhide either post. Thread controls sit below the composer. |
+| [Edit Event](previews/T24.png) | Find the two fields marked **Changed**. Try **Cancel**. The [leave editor modal](previews/T30.png) lists the title and reason above the same form. **Keep editing** returns to T24. **Discard edits and leave** returns to [the saved run](previews/T06.png). Compare with [T10](previews/T10.png), which deals with already scheduled updates. |
+| [Forum](previews/F05.png) | Compare the authors and timestamps on [F06](previews/F06.png). Open **Moderator tools** on either post in [F10](previews/F10.png). [River’s post](previews/F29.png) and [Jules’s post](previews/F30.png) use the same dialogue. Hide and unhide each post and check that its number stays the same. |
 | [Game shop](previews/F13.png) | Each **More info** opens its own offer. Check the same item and currency on the receipt. Every [purchase](previews/F19.png) has **See details**. [F20](previews/F20.png) retains the billing method after renewal stops. |
 
 The [website plan](../../../web-bigfootds-wiki/src/content/docs/ecosystem/web-bigfootds.md) and [roadmap](../../../web-bigfootds-wiki/src/content/docs/work-tracking/service-web-roadmap.md) cover implementation planning. The [profile lookup](../../src/lib/profile-social-api.mjs) has no last-online date or friend count. A13 explores the date only where visibility allows. A31 explores a staff permission boundary. Individual edit and delete buttons illustrate possible actions. Hiding and unhiding are linked examples. The designs grant no permissions.
@@ -46,14 +46,20 @@ The [website plan](../../../web-bigfootds-wiki/src/content/docs/ecosystem/web-bi
 | [Write a story](previews/T02.png) | Select **Insert** at the cursor. Compare [one image](previews/T27.png), [a grid](previews/T28.png) and [a carousel](previews/T04.png). Inspect the selected [gallery](previews/T29.png) or [carousel](previews/T25.png), then check [reading order](previews/T03.png). Only the cover belongs with article settings. |
 | [Event calendar](previews/T05.png) | Compare [a new Event](previews/T26.png), [a duplicate](previews/T07.png) and [a correction](previews/T24.png). Compare [two saved updates](previews/T10.png) with [leaving an edit](previews/T30.png). |
 | [Staff queue](previews/T13.png) | Check the difference between a reporter reply and a private note on T14. T15 shows an unsent draft after another staff member edits the issue. These staff tools live on Main. P13 hands off to the separate Support site. |
-| [Discussion](previews/F07.png) | Quote a post, inspect reports and look for moderator tools below the reply box. Compare a locked discussion with a hidden one, which has no public view. |
+| [Discussion](previews/F07.png) | Quote a post, inspect its reports and look for discussion controls below the reply box. Compare a locked discussion with a hidden one, which has no public view. |
 | [Game shop](previews/F13.png) | Select a currency and check the receipt, inventory and purchase history. Compare the short [reward notification](previews/F22.png) with the [lasting entry](previews/F18.png). |
 
 ## Leaving feedback
 
 1. Open the native document in Evolus Pencil. Choose a short page ID, or use **Page map** in a linked preview. The related views are review shortcuts. PNGs are static.
-2. Edit **Add a note here…** in the yellow panel. Leave previous answers intact. Duplicate it for another point or add a callout. Keep the page ID so a later review can match the note to the design.
+2. Replace **Add a note here…** in the yellow **Review** box with your response. Keep the existing dark notes intact. Add a separate callout for another point if you need one.
 3. Use **Pencil → Save** and wait for the asterisk to disappear. Check the file changed on disk before closing it. Tell the next reviewer which IDs you edited. Refresh the affected PNG previews when sharing the changes.
+
+### Preparing a new review
+
+Move each response into its own dark **Latest note** box below the related views. Keep its text and page ID. If the question changes, include the old question with its answer. Keep any older notes separate. Leave one editable **Add a note here…** field under the current question in the yellow box.
+
+Check a short answer, a long answer and a page with several rounds of notes. On [P24](previews/P24.png), [A02](previews/A02.png) and [P04](previews/P04.png), verify that the text fits its box, the related links are clear and no previous answer remains in the yellow area. Reopen the saved document and compare the affected previews.
 
 ## Reading the designs
 
@@ -166,13 +172,13 @@ The [website plan](../../../web-bigfootds-wiki/src/content/docs/ecosystem/web-bi
 | [T21 · No matching issues](previews/T21.png) | `/admin/support/` | Filter by project, priority and status. Remove filters one at a time or clear them beside Search. This queue lives in the main website. |
 | [T22 · Staff dashboard](previews/T22.png) | `Proposed   /admin/` | Land on Account after sign-in. Show only the tools this person can access. Keep a direct path back to the public site. |
 | [T23 · Mobile News editor](previews/T23.png) | `/admin/news/editor/` | Insert media at the cursor from the writing toolbar or keyboard. Article settings collapse below the text. The toolbar scrolls with the article. |
-| [T24 · Edit existing Event](previews/T24.png) | `Staff  /  Proposed view` | Correct the same Event. Review the change or try leaving with unsaved edits. |
+| [T24 · Edit existing Event](previews/T24.png) | `Staff  /  Proposed view` | Highlight every field that differs from the saved Event. Show the leave prompt only while changes remain. |
 | [T25 · Edit an inserted block](previews/T25.png) | `/admin/news/editor/` | The carousel is selected in the article. Change layout, order or captions in place. Moving or removing the block keeps the surrounding paragraphs. |
 | [T26 · Create Event](previews/T26.png) | `Staff  /  Proposed view` | A sequel or a concurrent challenge starts here. A new identity allows overlapping dates with an independent Event. |
 | [T27 · Insert a single image](previews/T27.png) | `/admin/news/editor/` | Insert one verified file after paragraph one. The cover stays in article settings. Use the same dialogue to replace the selected image. |
 | [T28 · Insert a gallery](previews/T28.png) | `/admin/news/editor/` | A grid shows all selected images together. Switch to Carousel for one at a time. Preserve the selection and the writing cursor. |
 | [T29 · Inline gallery](previews/T29.png) | `/admin/news/editor/` | The gallery stays between the same paragraphs after inserting. Reopen it from either image. Reader order goes left to right, then down. |
-| [T30 · Unsaved Event changes](previews/T30.png) | `/admin/live-ops/events/` | Keep editing restores the unsaved title and reason. Discard returns to the saved run. Neither action cancels scheduled updates. |
+| [T30 · Leave editor modal](previews/T30.png) | `/admin/live-ops/events/` | T24 with a modal open. The title and reason are highlighted and listed. Keep editing or Escape preserves the draft. Discard drops all unsaved changes and leaves the schedule alone. |
 
 ## Future concepts
 
@@ -206,10 +212,10 @@ The [website plan](../../../web-bigfootds-wiki/src/content/docs/ecosystem/web-bi
 | [F26 · Check changes](previews/F26.png) | `Staff   ·   Commerce` | A failed check keeps the draft and shows the reason immediately below the field. Only enable publishing once validation succeeds. |
 | [F27 · Item change history](previews/F27.png) | `Staff   ·   Commerce` | Place a small history panel on the item. Record who changed what, when and why. A wider audit dashboard can wait. |
 | [F28 · Post reports](previews/F28.png) | `Community   ·   Forum` | Inspect the reports on post 41 and open its moderator tools. Return to the discussion without leaving Forum. |
-| [F29 · Moderate post 41](previews/F29.png) | `Community · Forum` | Check River’s post and the staff reason. Hide affects post 41 only. Edit and Delete need their own review. |
-| [F30 · Moderate reply 42](previews/F30.png) | `Community · Forum` | Check Jules’s reply before choosing Edit, Delete or Hide. The discussion stays available. |
-| [F31 · Hidden post 41](previews/F31.png) | `Community · Forum` | This staff view can restore post 41. Other replies retain their visibility. |
-| [F32 · Hidden reply 42](previews/F32.png) | `Community · Forum` | Unhide restores reply 42 without changing post 41. |
+| [F29 · Moderate post 41](previews/F29.png) | `Community · Forum` | River’s post in the shared moderation dialogue. Hide post leads to F31. Edit and Delete still need review. |
+| [F30 · Moderate post 42](previews/F30.png) | `Community · Forum` | Jules’s reply is a post. Use the same dialogue as F29 with post 42 selected. Hide post leads to F32. |
+| [F31 · Hidden post 41](previews/F31.png) | `Community · Forum` | Unhide post returns to F29 with River’s post visible. |
+| [F32 · Hidden post 42](previews/F32.png) | `Community · Forum` | Unhide post returns to F30 with Jules’s post visible. Post 41 stays unchanged. |
 | [F33 · Garden theme offer](previews/F33.png) | `Commerce · Offer` | Review the permanent theme and the selected 250 coin price before purchase. |
 | [F34 · Hive boost offer](previews/F34.png) | `Commerce · Offer` | Compare both prices and the balance after spending four gems for a 24-hour boost. |
 | [F35 · Garden theme receipt](previews/F35.png) | `Account · Purchases` | The garden theme receipt shows the permanent benefit and 250 coins spent. |

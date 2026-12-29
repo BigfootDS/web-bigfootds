@@ -6,7 +6,8 @@ import {
   completePasswordReset,
   consumePasswordResetTokenFromFragment
 } from '../lib/password-recovery.mjs';
-import '../styles/password-recovery.css';
+import { InterfaceMessage, InterfaceText } from './InterfaceText.jsx';
+import '../styles/account.css';
 
 /**
  * Lets a visitor choose a new password after consuming a fragment-only reset
@@ -23,6 +24,7 @@ export default function PasswordResetPanel({ apiBaseUrl }) {
 
   async function handleSubmit(event) {
     event.preventDefault();
+    if (!apiBaseUrl || status.state === 'loading') return;
     const form = event.currentTarget;
     const formData = new FormData(form);
     const password = String(formData.get('password') ?? '');
@@ -33,72 +35,97 @@ export default function PasswordResetPanel({ apiBaseUrl }) {
       return;
     }
 
+    // MS-Auth returns the same status for weak passwords and expired links.
+    if (password.length < 8 || !/[A-Z]/.test(password) || !/[a-z]/.test(password) || !/[0-9]/.test(password)) {
+      setStatus({ message: 'Check the password requirements and try again.', state: 'ready' });
+      return;
+    }
     setStatus({ message: 'Saving your new password…', state: 'loading' });
     try {
       await completePasswordReset({ apiBaseUrl, password, token: resetToken });
       form.reset();
       setResetToken(undefined);
       setStatus({
-        message: 'Your password has been reset. You can now sign in with your new password.',
+        message: 'Please sign in again to continue on this device.',
         state: 'succeeded'
       });
     } catch (error) {
+      if (error instanceof PasswordRecoveryError && error.kind === 'rejected') {
+        setResetToken(undefined);
+        return;
+      }
       setStatus(statusForError(error));
     }
   }
 
   if (status.state === 'succeeded') {
     return (
-      <section className="password-recovery-panel" aria-labelledby="reset-password-heading">
-        <h1 id="reset-password-heading">Password reset complete</h1>
-        <p className="password-recovery-status" aria-live="polite">{status.message}</p>
-        <p><a href="/account/">Return to sign in</a></p>
+      <section className="panel account-card" aria-labelledby="reset-password-heading">
+        <h1 id="reset-password-heading"><InterfaceText id="reset.complete">Password reset complete</InterfaceText></h1>
+        <p className="password-recovery-status" aria-live="polite">
+          <InterfaceMessage text={status.message} />
+        </p>
+        <a className="button primary" href="/account/">
+          <InterfaceText id="nav.signin">Sign in</InterfaceText>
+        </a>
       </section>
     );
   }
 
   if (!resetToken) {
     return (
-      <section className="password-recovery-panel" aria-labelledby="reset-password-heading">
-        <h1 id="reset-password-heading">Request a new reset link</h1>
-        <p>This password-reset link is missing or invalid. Request a new link to continue.</p>
-        <p><a href="/account/forgot-password/">Request a password-reset link</a></p>
+      <section className="panel account-card" aria-labelledby="reset-password-heading">
+        <h1 id="reset-password-heading"><InterfaceText id="reset.replace">Request a new reset link</InterfaceText></h1>
+        <p><InterfaceText id="reset.expired">This password-reset link is missing, invalid or expired. Request a new link to continue.</InterfaceText></p>
+        <p>
+          <a href="/account/forgot-password/"><InterfaceText id="reset.request">Request a password-reset link</InterfaceText></a>
+        </p>
       </section>
     );
   }
 
   return (
-    <section className="password-recovery-panel" aria-labelledby="reset-password-heading">
-      <h1 id="reset-password-heading">Choose a new password</h1>
-      <p>Choose a new password for your BigfootDS account.</p>
+    <section className="panel account-card" aria-labelledby="reset-password-heading">
+      <h1 id="reset-password-heading"><InterfaceText id="reset.choose">Choose a new password</InterfaceText></h1>
+      {!apiBaseUrl && <p><InterfaceText id="reset.service">This service is currently unavailable.</InterfaceText></p>}
       <form onSubmit={handleSubmit}>
-        <label htmlFor="new-password">New password</label>
-        <input
-          id="new-password"
-          name="password"
-          type="password"
-          autoComplete="new-password"
-          autoCapitalize="none"
-          maxLength="1024"
-          spellCheck="false"
-          required
-        />
-        <label htmlFor="new-password-confirmation">Confirm new password</label>
-        <input
-          id="new-password-confirmation"
-          name="passwordConfirmation"
-          type="password"
-          autoComplete="new-password"
-          autoCapitalize="none"
-          maxLength="1024"
-          spellCheck="false"
-          required
-        />
-        <button type="submit" disabled={status.state === 'loading'}>
-          {status.state === 'loading' ? 'Saving password…' : 'Save new password'}
-        </button>
+        <fieldset disabled={!apiBaseUrl || status.state === 'loading'}>
+          <div className="password-fields">
+            <label htmlFor="new-password"><InterfaceText id="reset.new">New password</InterfaceText></label>
+            <p id="reset-rule"><InterfaceText id="signup.rules">Use at least 8 characters, including an uppercase letter, a lowercase letter and a number.</InterfaceText></p>
+            <input
+              id="new-password"
+              minLength={8}
+              aria-describedby="reset-rule"
+              name="password"
+              type="password"
+              autoComplete="new-password"
+              autoCapitalize="none"
+              maxLength="1024"
+              spellCheck="false"
+              required
+            />
+            <label htmlFor="new-password-confirmation"><InterfaceText id="reset.confirm">Confirm new password</InterfaceText></label>
+            <input
+              id="new-password-confirmation"
+              name="passwordConfirmation"
+              type="password"
+              autoComplete="new-password"
+              autoCapitalize="none"
+              maxLength="1024"
+              spellCheck="false"
+              required
+            />
+          </div>
+          <p><InterfaceText id="reset.sessions">Resetting your password ends saved sessions. Sign in again on each device.</InterfaceText></p>
+          <button type="submit" className="primary" disabled={!apiBaseUrl || status.state === 'loading'}>
+            <InterfaceText id={status.state === 'loading' ? 'reset.save' : 'map.reset'}>Reset password</InterfaceText>
+          </button>
+        </fieldset>
       </form>
-      <p className="password-recovery-status" aria-live="polite">{status.message}</p>
+      <p className="password-recovery-status" aria-live="polite">
+        <InterfaceMessage text={status.message} />
+      </p>
     </section>
   );
 }
@@ -115,13 +142,6 @@ function readFragmentToken() {
 function statusForError(error) {
   if (error instanceof PasswordRecoveryError && error.kind === 'validation') {
     return { message: 'Enter a new password and a matching confirmation.', state: 'ready' };
-  }
-
-  if (error instanceof PasswordRecoveryError && error.kind === 'rejected') {
-    return {
-      message: 'We could not reset your password. Check your new password and try again, or request a new link.',
-      state: 'ready'
-    };
   }
 
   if (error instanceof BrowserAuthSessionError || error instanceof PasswordRecoveryError) {

@@ -6,8 +6,10 @@ import {
   createMsAccountsRequest,
   createMsUserRelationsRequest,
   createPublicProfileRequest,
+  createRelationshipProfileRequest,
   readEditableProfile,
   readEditableProfileResponse,
+  readFriendCodeResult,
   readRelationshipPage,
   readRelationshipSummary,
   readPublicProfile,
@@ -37,6 +39,7 @@ test('builds anonymous public profile lookups and pair-carrying MS-Accounts requ
 
   assert.equal(publicRequest.url.href, 'https://accounts.bigfootds.dev/profiles/Alex%20Stormwood');
   assert.equal(publicRequest.init.credentials, 'omit');
+  assert.equal(publicRequest.init.headers.accept, 'application/json; bds-view=2');
   assert.equal('accessToken' in publicRequest.init.headers, false);
   assert.equal(ownerRequest.init.headers.get('Authorization'), 'Bearer access.token-1');
   assert.equal(ownerRequest.init.headers.get('accessToken'), 'access.token-1');
@@ -88,6 +91,18 @@ test('selects only editable owner profile fields and preserves private link visi
   });
 });
 
+test('accepts a complete bounded cosmetic selection and rejects partial or duplicate badges', () => {
+  const selection = { nameplateBackgroundId: 'blue', profilePictureId: null, badgeIds: ['hive', 'star'], titleId: 'keeper' };
+  const owner = { displayName: 'River', ...selection };
+  assert.deepEqual(readEditableProfile(owner).badgeIds, ['hive', 'star']);
+  const publicProfile = { ...owner, biography: '', nameplate: '', tag: '', socialLinks: [] };
+  assert.equal(readPublicProfile(publicProfile).titleId, 'keeper');
+  assert.throws(() => readEditableProfile({ ...owner, badgeIds: ['hive', 'hive'] }), isInvalidResponseError);
+  assert.throws(() => readEditableProfile({ ...owner, badgeIds: ['one', 'two', 'three', 'four'] }), isInvalidResponseError);
+  assert.throws(() => readEditableProfile({ ...owner, titleId: undefined }), isInvalidResponseError);
+  assert.throws(() => readPublicProfile({ ...publicProfile, badgeIds: ['other/profile'] }), isInvalidResponseError);
+});
+
 test('keeps an editable-profile conflict separate from a rejected session', async () => {
   await assert.rejects(
     readEditableProfileResponse(new Response(null, { status: 409 })),
@@ -137,3 +152,54 @@ function isInvalidResponseError(error) {
 function isNotFoundError(error) {
   return error instanceof ProfileSocialApiError && error.kind === 'not-found';
 }
+
+test('only sends a bounded relationship identifier to the anonymous public profile route', () => {
+  const lookup = id => createRelationshipProfileRequest({ apiBaseUrl: accountsBaseUrl, id });
+  for (const id of ['', '..', '.', 'a/b', 'a?name', 'a#b', 'a'.repeat(129), null]) {
+    assert.throws(() => lookup(id), error => error.kind === 'validation');
+  }
+  const { url, init } = lookup('friend-1');
+  assert.equal(url.href, 'https://accounts.bigfootds.dev/profiles/by-auth-user/friend-1');
+  assert.equal(init.credentials, 'omit');
+  assert.equal(init.redirect, 'error');
+  assert.deepEqual(init.headers, { accept: 'application/json; bds-view=2' });
+});
+
+test('accepts codes only in the authenticated redemption POST and disallows redirects', () => {
+  const path = '/api/v1/relationships/friend-code';
+  const redeem = path + '/requests';
+  const code = 'ABcdEFghIJklMNopQRstUV-_';
+  const build = (method, pathname, body) => createMsUserRelationsRequest({
+    apiBaseUrl: 'http://localhost:3051', session, method, pathname, body
+  });
+  const { url, init } = build('POST', redeem, { code });
+  assert.equal(url.href, 'http://localhost:3051' + redeem);
+  assert.equal(init.body, JSON.stringify({ code }));
+  assert.equal(init.headers.get('content-type'), 'application/json');
+  assert.equal(init.headers.get('accessToken'), session.accessToken);
+  assert.equal(init.headers.get('refreshToken'), session.refreshToken);
+  assert.equal(init.headers.get('Authorization'), null);
+  assert.equal(init.redirect, 'error');
+  assert.equal(init.referrerPolicy, 'no-referrer');
+  assert.equal(init.credentials, 'omit');
+  assert.equal(init.cache, 'no-store');
+  assert.equal(build('POST', path, {}).init.body, '{}');
+  for (const method of ['GET', 'DELETE']) assert.equal(build(method, path).init.body, undefined);
+  for (const args of [
+    ['GET', redeem], ['DELETE', redeem], ['GET', path, { code }], ['POST', path, { code }],
+    ['POST', redeem, { code, targetAuthUserId: 'extra' }], ['POST', redeem, { code: code + '1' }],
+    ['POST', redeem, { code: code.slice(1) }], ['POST', redeem, { code: 'a'.repeat(23) + '/' }],
+    ['POST', redeem + '?code=' + code], ['GET', path + '/' + code], ['DELETE', '/api/v1/relationships/friends/..']
+  ]) assert.throws(() => build(...args), { kind: 'validation' });
+});
+
+test('rejects malformed issuance, failed revocation and identity or code disclosure', () => {
+  const path = '/api/v1/relationships/friend-code';
+  const code = 'ABcdEFghIJklMNopQRstUV-_';
+  for (const args of [
+    ['GET', path, { active: 'false' }], ['GET', path, { active: true, code }],
+    ['POST', path, { code: 'invalid' }], ['POST', path, { code, authUserId: 'extra' }],
+    ['DELETE', path, { active: true }], ['POST', path + '/requests', { changed: true, code }],
+    ['POST', path + '/requests', { changed: 'true' }], ['POST', path, null]
+  ]) assert.throws(() => readFriendCodeResult(...args), isInvalidResponseError);
+});

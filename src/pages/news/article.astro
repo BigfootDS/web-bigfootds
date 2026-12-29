@@ -1,0 +1,37 @@
+---
+import PublicPage from '../../layouts/PublicPage.astro';
+import NewsArticle from '../../components/NewsArticle.jsx';
+import { eventProjectOptions } from '../../lib/event-project-options.mjs';
+import { getCollection } from 'astro:content';
+
+const pages = await getCollection('projectPages');
+---
+<PublicPage title="News" titleKey="nav.news" description="Read a published BigfootDS article.">
+	<meta name="robots" content="noindex" slot="head" />
+	<div class="news-article">
+		<NewsArticle client:only="react" defaults={eventProjectOptions(pages)} pages={pages.map(page => page.id)} />
+		<noscript>Enable JavaScript to read News.</noscript>
+	</div>
+</PublicPage>
+<style is:global>
+	.news-article .reading-bar { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 1rem; background: #1e2837; padding: .9rem; border-radius: .6rem; margin-bottom: 1.5rem; max-height: 43dvh; overflow: auto; }
+	.news-article .reading-bar img { width: 22%; aspect-ratio: 1.8; object-fit: contain; border-radius: .45rem; }
+	.news-article h1 { font-size: clamp(1.15rem, 2.5vw, 1.65rem); }
+	.news-article .reading-bar .button { margin-left: auto; }
+	.news-article .published .utc-time { position: static; display: inline-block; margin-left: .45rem; max-width: 100%; min-width: 0; }
+	.news-article .published { color: var(--gray); font-size: .92rem; }
+	.news-article .meta { margin-bottom: .25rem; }
+	.news-article .reading { max-width: 48rem; margin: auto; line-height: 1.7; }
+	.news-article .prose :is(h2,h3) { margin-top: 1.5rem; scroll-margin-top: 11rem; }
+	.news-article .prose figure { margin-inline: 0; }
+	.news-article .prose iframe { width: 100%; aspect-ratio: 16/9; border: 0; }
+	.news-article .prose .news-body { white-space: pre-wrap; }
+	@media (width < 46rem) {
+		.news-article .reading-bar { align-items: flex-start; padding: .75rem; gap: .7rem; }
+		.news-article .reading-bar img { width: 26%; aspect-ratio: 1.5; }
+		.news-article .meta, .news-article .published { font-size: .8rem; }
+	}
+
+  .news-article .news-image img { height: auto; max-width: 100%; }
+  .news-article .news-image figcaption { font-size: .9rem; margin-top: .5rem; }
+</style>

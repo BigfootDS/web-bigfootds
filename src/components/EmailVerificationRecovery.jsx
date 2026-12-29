@@ -1,4 +1,6 @@
 import { useCallback, useState } from 'react';
+import { InterfaceMessage } from './InterfaceText.jsx';
+import { interfaceText } from '../lib/interface-text.mjs';
 import { BrowserAuthSessionError, verifyStoredBrowserAuthSession } from '../lib/browser-auth-session.mjs';
 
 /**
@@ -21,9 +23,9 @@ export function useEmailVerificationRecovery() {
 
 /** Recovery contains no account identity, token, stored code or service detail. */
 export function EmailVerificationRequiredNotice() {
-  return <section aria-label="Email verification required">
-    <p aria-live="polite">Verify your email before continuing.</p>
-    <p><a href="/account/verify-email/">Verify email or request a new code</a></p>
-    <p><a href="/account/">Return to sign in</a></p>
+  return <section aria-label={interfaceText('verify.email-verification-required').text}>
+    <p aria-live="polite"><InterfaceMessage text="Verify your email before continuing." /></p>
+    <p><a href="/account/verify-email/"><InterfaceMessage text="Verify email or request a new code" /></a></p>
+    <p><a href="/account/"><InterfaceMessage text="Return to sign in" /></a></p>
   </section>;
 }

@@ -6,18 +6,22 @@ import Header from '../../components/Header.astro';
 ---
 
 <!doctype html>
-<html lang="en">
+<html lang="en-AU">
 	<head>
-		<BaseHead title="Your account" description="Manage your BigfootDS sign-in and profile." />
+		<BaseHead title="Your account" titleKey="nav.account" description="Manage your BigfootDS sign-in and profile." />
+		<meta name="robots" content="noindex,nofollow" />
+		<meta name="referrer" content="no-referrer" />
 	</head>
 	<body>
 		<Header />
-		<main>
+		<main class="public account-page">
 			<AccountHub
-				client:load
+				client:only="react"
+				relationsBaseUrl={import.meta.env.PUBLIC_MS_USERRELATIONS_BASE_URL}
 				accountsBaseUrl={import.meta.env.PUBLIC_MS_ACCOUNTS_BASE_URL}
 				authBaseUrl={import.meta.env.PUBLIC_MS_AUTH_BASE_URL}
 			/>
+			<noscript>Enable JavaScript to sign in and manage your account.</noscript>
 		</main>
 		<Footer />
 	</body>

@@ -1,12 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { InterfaceMessage, InterfaceText } from './InterfaceText.jsx';
 
 import {
+  BROWSER_AUTH_SESSION_STORAGE_KEY,
+  bindBrowserLogin,
   BrowserAuthSessionError,
+  readStoredBrowserAuthSession,
   clearStoredBrowserAuthSession,
   signInBrowserAuthSession,
   verifyStoredBrowserAuthSession
 } from '../lib/browser-auth-session.mjs';
-import '../styles/browser-auth-session.css';
+import '../styles/account.css';
 
 const initialStatus = { message: 'Checking this browser session…', state: 'loading' };
 
@@ -18,18 +22,49 @@ const initialStatus = { message: 'Checking this browser session…', state: 'loa
  * Its API origin is deliberately public build configuration; credentials and
  * token material are never part of the page's static HTML.
  *
- * When the browser session becomes usable or is removed, `onSessionChange`
- * lets an adjacent account feature re-read its own service data. The callback
- * receives no token, user ID, password or server response.
- *
- * @param {{ apiBaseUrl?: string, onSessionChange?: (state: 'signed-in' | 'signed-out' | 'unavailable') => void }} props Public MS-Auth origin and safe state-change callback.
- * @returns {import('react').ReactNode} Account session controls.
+ * Render private children only while the verified login is still current.
+ * Discard drafts and outstanding selections on navigation or a login change.
  */
-export default function BrowserAuthSessionPanel({ apiBaseUrl, onSessionChange }) {
+export default function BrowserAuthSessionPanel({ apiBaseUrl, children }) {
   const [status, setStatus] = useState(initialStatus);
+  const [pending, setPending] = useState(false);
+  const login = useRef();
+
+  function update(next) {
+    setPending(false);
+    setStatus(next);
+
+  }
+
+  function stale() {
+    login.current = undefined;
+    update({ state: 'changed', message: 'The sign-in on this browser changed. Reload your account to continue.' });
+  }
+
+  function current() {
+    try { if (login.current?.current()) return true; } catch { /* Discard private data when storage is unavailable. */ }
+    stale();
+    return false;
+  }
 
   useEffect(() => {
+    let mounted = true;
+    function sessionChanged(event) {
+      if (event.type === 'storage' && event.key !== null && event.key !== BROWSER_AUTH_SESSION_STORAGE_KEY) return;
+      if (event.type !== 'focus') stale();
+      else current();
+    }
+    window.addEventListener('storage', sessionChanged);
+    window.addEventListener('focus', sessionChanged);
+    window.addEventListener('pagehide', sessionChanged);
     void checkSession();
+    return () => {
+      mounted = false;
+      login.current = undefined;
+      window.removeEventListener('storage', sessionChanged);
+      window.removeEventListener('focus', sessionChanged);
+      window.removeEventListener('pagehide', sessionChanged);
+    };
 
     async function checkSession() {
       if (!apiBaseUrl) {
@@ -37,109 +72,120 @@ export default function BrowserAuthSessionPanel({ apiBaseUrl, onSessionChange })
           message: 'Account sign-in is not available in this deployment yet.',
           state: 'unavailable'
         });
-        onSessionChange?.('unavailable');
+
         return;
       }
 
       try {
+        login.current = bindBrowserLogin(window.localStorage);
         const session = await verifyStoredBrowserAuthSession({
           apiBaseUrl,
           storage: window.localStorage
         });
+        if (!mounted || !current()) return;
         const nextStatus = session === undefined
-          ? { message: 'Sign in to use account features as they become available.', state: 'signed-out' }
+          ? { message: 'Sign in to manage your account.', state: 'signed-out' }
           : { message: 'You are signed in on this browser.', state: 'signed-in' };
-        setStatus(nextStatus);
-        onSessionChange?.(nextStatus.state);
+        update(nextStatus);
       } catch (error) {
-        const nextStatus = statusForError(error, 'verify');
-        setStatus(nextStatus);
-        onSessionChange?.(nextStatus.state);
+        if (!mounted) return;
+        if (error.kind === 'stale') return stale();
+        if (['verification-required', 'rejected'].includes(error.kind)) login.current = bindBrowserLogin(window.localStorage);
+        update(statusForError(error, 'verify'));
       }
     }
-  }, [apiBaseUrl, onSessionChange]);
+  }, [apiBaseUrl]);
 
   async function handleSubmit(event) {
     event.preventDefault();
-    if (!apiBaseUrl) return;
+    if (pending || !apiBaseUrl || !current()) return;
+    const started = login.current;
 
     const form = event.currentTarget;
     const formData = new FormData(form);
-    setStatus({ message: 'Signing in…', state: 'loading' });
+    setPending(true);
 
     try {
-      await signInBrowserAuthSession({
+      const session = await signInBrowserAuthSession({
         apiBaseUrl,
         email: String(formData.get('email') ?? ''),
         password: String(formData.get('password') ?? ''),
         storage: window.localStorage
       });
+      if (login.current !== started) return;
+      login.current = bindBrowserLogin(window.localStorage, session);
+      if (!current()) return;
       form.reset();
       setStatus({ message: 'You are signed in on this browser.', state: 'signed-in' });
-      onSessionChange?.('signed-in');
+
     } catch (error) {
-      setStatus(statusForError(error, 'sign-in'));
+      form.elements.password.value = '';
+      if (login.current === started && current()) setStatus(statusForError(error, 'sign-in'));
+    } finally {
+      setPending(false);
     }
   }
 
-  function handleSignOut() {
+  function endSession(reason) {
     try {
-      clearStoredBrowserAuthSession(window.localStorage);
-      setStatus({ message: 'You have been signed out on this browser.', state: 'signed-out' });
-      onSessionChange?.('signed-out');
+      if (reason === 'local') {
+        if (!current()) return;
+        clearStoredBrowserAuthSession(window.localStorage);
+      }
+      if (reason === 'stale' || readStoredBrowserAuthSession(window.localStorage)) return stale();
+      login.current = bindBrowserLogin(window.localStorage);
+      const message = {
+        all: 'Signed out everywhere, including this browser. Existing access tokens can still work until they expire.',
+        local: 'You have been signed out on this browser.',
+        'verification-required': 'Verify your email before signing in. Use the verification page to enter or request a new code.',
+        rejected: 'Your previous sign-in has ended. Please sign in again.'
+      }[reason];
+      update({ message, state: 'signed-out' });
     } catch (error) {
-      setStatus(statusForError(error, 'sign-out'));
+      update(statusForError(error, 'sign-out'));
     }
   }
 
+  if (status.state === 'changed')
+    return (
+      <section className="panel account-card">
+        <h1><InterfaceText id="login.changed">Sign-in changed</InterfaceText></h1>
+        <p><InterfaceMessage text={status.message} /></p>
+        <a href="/account/"><InterfaceText id="login.reopen">Reopen your account</InterfaceText></a>
+      </section>
+    );
   if (status.state === 'loading') {
-    return <p className="browser-auth-status" aria-live="polite">{status.message}</p>;
+    return (
+      <p className="browser-auth-status" aria-live="polite">
+        <InterfaceMessage text={status.message} />
+      </p>
+    );
   }
 
   if (status.state === 'signed-in') {
-    return (
-      <section className="browser-auth-panel" aria-labelledby="account-session-heading">
-        <h2 id="account-session-heading">Account session</h2>
-        <p className="browser-auth-status" aria-live="polite">{status.message}</p>
-        <p>Connected account features will appear here as each service is added.</p>
-        <button type="button" onClick={handleSignOut}>Sign out on this browser</button>
-      </section>
-    );
-  }
-
-  if (status.state === 'unavailable') {
-    return (
-      <section className="browser-auth-panel" aria-labelledby="account-session-heading">
-        <h2 id="account-session-heading">Account sign-in unavailable</h2>
-        <p className="browser-auth-status" aria-live="polite">{status.message}</p>
-        <p>Public pages, news and events remain available without signing in.</p>
-      </section>
-    );
+    return children?.(() => endSession('local'), { apiBaseUrl, login: login.current, onEnd: endSession }) ?? <p><InterfaceMessage text="You are signed in." /></p>;
   }
 
   return (
-    <section className="browser-auth-panel" aria-labelledby="account-session-heading">
-      <h2 id="account-session-heading">Sign in</h2>
-      <p className="browser-auth-status" aria-live="polite">{status.message}</p>
+    <section className="panel account-card">
+      <h1><InterfaceText id="account.signin">Sign in</InterfaceText></h1>
+      <p role="status"><InterfaceMessage text={status.message} /></p>
       <form onSubmit={handleSubmit}>
-        <label htmlFor="account-email">Email address</label>
-        <input id="account-email" name="email" type="email" autoComplete="email" required />
-
-        <label htmlFor="account-password">Password</label>
-        <input
-          id="account-password"
-          name="password"
-          type="password"
-          autoComplete="current-password"
-          autoCapitalize="none"
-          spellCheck="false"
-          required
-        />
-
-        <button type="submit">Sign in</button>
+        <fieldset disabled={!apiBaseUrl || pending}>
+          <label htmlFor="account-email"><InterfaceText id="account.email">Email address</InterfaceText></label>
+          <input id="account-email" name="email" type="email" autoComplete="email" required />
+          <label htmlFor="account-password"><InterfaceText id="account.password">Password</InterfaceText></label>
+          <input id="account-password" name="password" type="password" autoComplete="current-password" required />
+          <a href="/account/forgot-password/"><InterfaceText id="login.forgot">Forgot your password?</InterfaceText></a>
+          <button className="primary" type="submit">
+            <InterfaceText id={pending ? 'login.pending' : 'nav.signin'}>Sign in</InterfaceText>
+          </button>
+        </fieldset>
       </form>
-      <p><a href="/account/forgot-password/">Forgot your password?</a></p>
-      <p><a href="/account/register/">Create an account</a> or <a href="/account/verify-email/">verify your email address</a>.</p>
+      <a className="button" href="/account/register/">
+        <InterfaceText id="signup.create">Create account</InterfaceText>
+      </a>
+      <a href="/account/verify-email/"><InterfaceText id="login.verify">Verify your email or request a new code</InterfaceText></a>
     </section>
   );
 }
@@ -150,7 +196,10 @@ function statusForError(error, action) {
   }
 
   if (error.kind === 'verification-required') {
-    return { message: 'Verify your email before signing in. Use the verification page to enter or request a new code.', state: 'signed-out' };
+    return {
+      message: 'Verify your email before signing in. Use the verification page to enter or request a new code.',
+      state: 'signed-out'
+    };
   }
 
   if (error.kind === 'rejected') {

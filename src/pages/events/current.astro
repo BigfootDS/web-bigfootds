@@ -1,0 +1,92 @@
+---
+import PublicPage from '../../layouts/PublicPage.astro';
+import Unavailable from '../../components/Unavailable.astro';
+import { getCollection } from 'astro:content';
+
+import { eventProjectOptions } from '../../lib/event-project-options.mjs';
+const projects = eventProjectOptions(await getCollection('projectPages'));
+---
+<PublicPage title="Event" description="Check the current availability of a BigfootDS Event.">
+	<meta name="robots" content="noindex" slot="head" />
+	<div id="event-lookup" data-projects={JSON.stringify(projects)}>
+		<p role="status" id="event-loading" data-interface-key="eventdetail.check" hidden>Checking availability…</p>
+		<article id="event-detail" hidden>
+			<h1></h1>
+			<div id="event-dates"></div>
+			<p class="event-period"></p>
+			<p class="meta"></p>
+			<p id="event-summary"></p>
+			<div id="event-reward"></div>
+			<a href="/events/" data-interface-key="events.back">Back to Events</a>
+		</article>
+		<div id="event-unavailable"><Unavailable /></div>
+		<noscript><p>JavaScript is needed to check whether this Event is still public.</p></noscript>
+	</div>
+</PublicPage>
+<script>
+	import { loadPublicDirectory } from '../../lib/public-project-directory.mjs';
+	import { fetchCurrentEvent } from '../../lib/event-detail-availability.mjs';
+	import { eventDates } from '../../lib/public-time.mjs';
+	import { interfaceText, setInterfaceText } from '../../lib/interface-text.mjs';
+	const root = document.getElementById('event-lookup')!;
+	const params = new URLSearchParams(location.search);
+	const eventId = params.getAll('id').length === 1 ? params.get('id') : null;
+	const run = params.getAll('run').length > 1 ? '' : params.get('run') ?? undefined;
+	const defaults = JSON.parse(root.dataset.projects!);
+	const loading = document.getElementById('event-loading')!;
+	const detail = document.getElementById('event-detail')!;
+	const unavailable = document.getElementById('event-unavailable')!;
+	const fallbackTitle = document.title;
+	let controller: AbortController;
+
+	async function confirmEvent() {
+		controller?.abort();
+		document.getElementById('event-reward')!.replaceChildren();
+		controller = new AbortController();
+		const signal = controller.signal;
+		document.title = fallbackTitle;
+		detail.hidden = true;
+		loading.hidden = false;
+		unavailable.hidden = true;
+		const apiBaseUrl = import.meta.env.PUBLIC_MS_LIVEOPSCONFIG_BASE_URL;
+		const [result, projects] = await Promise.all([
+			fetchCurrentEvent({ apiBaseUrl, eventId: eventId ?? '', run, signal }),
+			loadPublicDirectory(apiBaseUrl, defaults, signal)
+		]);
+		if (signal.aborted) return;
+		loading.hidden = true;
+		if (result.status !== 'available') {
+			unavailable.hidden = false;
+			return;
+		}
+		const event = result.event;
+		const period = result.period ?? 'current';
+		const banner = detail.querySelector<HTMLElement>('.event-period')!;
+		banner.dataset.period = period;
+		setInterfaceText(banner, { upcoming: 'events.upcoming', current: 'eventdetail.active', past: 'eventdetail.ended' }[period]);
+		detail.querySelector<HTMLAnchorElement>(':scope > a')!.href = period === 'current' ? '/events/' : '/events/?period=' + period;
+		document.title = event.title + ' | BigfootDS';
+		detail.querySelector('h1')!.textContent = event.title;
+		document.getElementById('event-dates')!.replaceChildren(eventDates(event, [
+			interfaceText('eventdetail.starts').text, interfaceText('eventdetail.ends').text
+		]));
+		detail.querySelector('.meta')!.textContent = [projects.label(event.projectId), ...event.tags].join(' · ');
+		document.getElementById('event-summary')!.textContent = event.summary;
+		detail.hidden = false;
+		if (event.reward) setInterfaceText(document.getElementById('event-reward')!, 'eventreward.unavailable');
+	}
+	window.addEventListener('pagehide', () => {
+		controller.abort();
+		detail.hidden = true;
+	});
+	window.addEventListener('pageshow', event => { if (event.persisted) void confirmEvent(); });
+	void confirmEvent();
+</script>
+<style>
+	#event-lookup { max-width: 50rem; margin-inline: auto; }
+	#event-dates { color: var(--gray); line-height: 2; }
+	#event-reward:not(:empty) { margin-block: 1.5rem; }
+	.event-period { background: #0a3938; padding: .75rem 1rem; margin-top: 1rem; border-radius: .5rem; font-weight: bold; }
+	.event-period[data-period="upcoming"] { background: var(--theme-500); }
+	.event-period[data-period="past"] { background: #66310f; }
+</style>

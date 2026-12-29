@@ -3,7 +3,7 @@ dist/
 # generated types
 .astro/
 
-# Build-time MS-News snapshot. The canonical news source remains MS-News.
+# Ignore any local snapshots left by pre-migration builds.
 src/generated/
 
 # dependencies

@@ -1,0 +1,80 @@
+---
+import { languages } from '../lib/discovery-preferences.mjs';
+---
+<details class="content-prefs" hidden>
+  <summary data-interface-key="prefs.heading">Language &amp; region</summary>
+  <div class="choices">
+    <label><span data-interface-key="prefs.language">Content language</span>
+      <select name="locale">
+        {Object.entries(languages).map(([value, label]) => <option value={value}>{label}</option>)}
+        <option value="other" data-interface-key="prefs.other">Other language…</option>
+      </select>
+    </label>
+    <label hidden><span data-interface-key="prefs.code">Language code</span></label>
+    <label><span data-interface-key="prefs.region">Discovery region</span>
+      <select name="region"><option value="" data-interface-key="prefs.choose">Select a region</option></select>
+    </label>
+    <p data-interface-key="prefs.help">Choose a language and a region for Events and offers. When you sign up, we use your browser’s region if available. You can change or clear it here. This doesn’t affect your rewards.</p>
+    <button class="primary" type="button" data-interface-key="prefs.apply">Apply</button>
+    <output aria-live="polite"></output>
+  </div>
+</details>
+<script>
+  import { readDiscoveryPreferences, saveDiscoveryPreferences, languages } from '../lib/discovery-preferences.mjs';
+  import { interfaceText, translateInterface } from '../lib/interface-text.mjs';
+  const root = document.querySelector<HTMLDetailsElement>('.content-prefs')!;
+  translateInterface(root);
+  const form = root.querySelector('.choices')!;
+  const { locale, region } = readDiscoveryPreferences();
+  const picker = form.querySelector<HTMLSelectElement>('[name=locale]')!;
+  const custom = document.createElement('input');
+  custom.placeholder = 'ja-JP';
+  custom.maxLength = 12;
+  form.querySelector('label[hidden]')!.append(custom);
+  const market = form.querySelector<HTMLSelectElement>('[name=region]')!;
+  const language = interfaceText('prefs.region').locale;
+  const names = new Intl.DisplayNames([language], {type: 'region', fallback: 'none'});
+  const order = new Intl.Collator(language);
+  market.lang = language;
+  const options: HTMLOptionElement[] = [];
+  for (const a of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') for (const b of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') {
+    const code = a + b;
+    const name = names.of(code);
+    if (name && code !== 'ZZ') options.push(new Option(name, code));
+  }
+  market.append(...options.sort((a,b) => order.compare(a.text,b.text)));
+  if (region) market.value = region;
+  // Signup completes on this page without a navigation or a storage event.
+  window.addEventListener('bigfootds:discovery-region', () => {
+    if (!market.value) market.value = readDiscoveryPreferences().region;
+  });
+  picker.value = Object.hasOwn(languages, locale) ? locale : 'other';
+  custom.value = picker.value === 'other' ? locale : '';
+  const sync = () => { custom.parentElement!.hidden = picker.value !== 'other'; };
+  sync();
+  picker.addEventListener('change', sync);
+  root.hidden = false;
+  form.querySelector('button')!.addEventListener('click', event => {
+    event.preventDefault();
+    const choice = picker.value === 'other' ? custom.value.trim() : picker.value;
+    if (!saveDiscoveryPreferences(choice, market.value)) {
+      const message = interfaceText('prefs.error');
+      const output = form.querySelector('output')!;
+      output.lang = message.locale;
+      output.value = message.text;
+      return;
+    }
+    const url = new URL(location.href);
+    url.searchParams.delete('cursor');
+    if (url.href === location.href) location.reload();
+    else location.replace(url);
+  });
+</script>
+<style>
+  .content-prefs { max-width: 100%; color: var(--white, #fff); }
+  summary { cursor: pointer; font-weight: 650; }
+  .choices { width: min(21rem, 100%); display: grid; gap: .85rem; margin-top: .8rem; }
+  label:not([hidden]) { display: grid; gap: .35rem; }
+  select,:global(.content-prefs input) { min-width: 0; width: 100%; }
+  p { margin: 0; font-size: .92rem; }
+</style>

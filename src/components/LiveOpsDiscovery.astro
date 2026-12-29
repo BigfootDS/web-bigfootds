@@ -1,38 +1,63 @@
 ---
+import { getCollection } from 'astro:content';
+import { eventProjectOptions } from '../lib/event-project-options.mjs';
+const defaults = eventProjectOptions(await getCollection('projectPages'));
 ---
 
 <section class="live-ops-discovery" aria-labelledby="events-heading">
-	<h1 id="events-heading">Events</h1>
-	<p>Browse current BigfootDS events. Only project-approved public event summaries appear here.</p>
-
-	<form id="live-ops-filters" action="/events/" method="get">
+	<div class="section-heading">
+		<h1 id="events-heading" data-interface-key="events.heading">Events</h1>
+		<div class="actions">
+			<nav aria-labelledby="event-dates-label">
+				<span id="event-dates-label" class="sr-only" data-interface-key="events.date-nav">Event dates</span>
+				<a href="/events/?period=upcoming" data-period="upcoming" data-interface-key="events.upcoming">Upcoming</a>
+				<a href="/events/" data-period="current" aria-current="page" data-interface-key="events.current">Current</a>
+				<a href="/events/?period=past" data-period="past" data-interface-key="events.past">Past Events</a>
+			</nav>
+			<button data-search type="button" hidden data-interface-key="events.search">Search +</button>
+		</div>
+	</div>
+	<form hidden class="filters panel" id="live-ops-filters" action="/events/" method="get">
 		<div class="filter-field filter-field-wide">
-			<label for="live-ops-query">Search titles and summaries</label>
+			<label for="live-ops-query" data-interface-key="events.query">Search titles and summaries</label>
 			<input id="live-ops-query" name="q" type="search" maxlength="100" autocomplete="off" />
 		</div>
 		<div class="filter-field">
-			<label for="live-ops-project">Project</label>
-			<input id="live-ops-project" name="project" type="search" inputmode="text" maxlength="80" autocapitalize="none" autocomplete="off" pattern="[a-z][a-z0-9._-]{0,79}" />
+			<label for="live-ops-project" data-interface-key="events.project">Project</label>
+			<select id="live-ops-project" name="project" data-projects={JSON.stringify(defaults)}>
+				<option value="" data-interface-key="events.all">All projects</option>
+			</select>
 		</div>
 		<div class="filter-field">
-			<label for="live-ops-tag">Tag</label>
+			<label for="live-ops-tag" data-interface-key="events.tag">Tag</label>
 			<input id="live-ops-tag" name="tag" type="search" inputmode="text" maxlength="80" autocapitalize="none" autocomplete="off" pattern="[a-z][a-z0-9._-]{0,79}" />
 		</div>
+		<div class="filter-field">
+			<label for="live-ops-month" data-interface-key="events.dates">Dates</label>
+			<input id="live-ops-month" name="month" type="month" />
+		</div>
 		<div class="filter-actions">
-			<button type="submit">Apply filters</button>
-			<a href="/events/" id="live-ops-clear-filters">Clear filters</a>
+			<button type="submit" data-interface-key="events.apply">Apply filters</button>
+			<button type="button" data-close data-interface-key="events.close">Close filters</button>
 		</div>
 	</form>
+	<div class="chips actions"><a href="/events/" id="live-ops-clear-filters" hidden data-interface-key="events.clear">Clear all</a></div>
 
-	<p id="live-ops-status" aria-live="polite"></p>
-	<p id="live-ops-empty-state" hidden>No current events match those filters.</p>
-	<p id="live-ops-unavailable-state" hidden>Events are not available right now. Please try again later.</p>
-	<ul id="live-ops-results" aria-live="polite"></ul>
-	<button id="live-ops-next-page" type="button" hidden>Next page</button>
-	<noscript><p>Events can change at any time, so this page needs JavaScript to load current public summaries.</p></noscript>
+	<p id="live-ops-status" class="sr-only" aria-live="polite"></p>
+	<p id="live-ops-empty-state" hidden data-interface-key="events.empty">No current events match those filters.</p>
+	<p id="live-ops-unavailable-state" hidden data-interface-key="events.unavailable">Events are not available right now. Please try again later.</p>
+	<ul class="cards" id="live-ops-results" aria-live="polite"></ul>
+	<button id="live-ops-next-page" type="button" hidden data-interface-key="events.next">Next page</button>
+	<noscript><p>Events can change at any time, so this page needs JavaScript to load public summaries.</p></noscript>
 </section>
 
 <script>
+	import { interfaceText, translateInterface } from '../lib/interface-text.mjs';
+	translateInterface(document.querySelector('.live-ops-discovery'));
+	import { filterPanel } from '../lib/filter-panel';
+	import { loadPublicDirectory } from '../lib/public-project-directory.mjs';
+	import { indexProjects } from '../lib/event-project-options.mjs';
+	import { eventDates } from '../lib/public-time.mjs';
 	import {
 		createLiveOpsCatalogueUrl,
 		createLatestLiveOpsRequestCoordinator,
@@ -40,19 +65,13 @@
 		readLiveOpsCursor,
 		readLiveOpsFilters,
 		readPublicLiveOpsCatalogue,
+		overlapsMonth,
+		publicEventHref,
 		serialiseLiveOpsFilters
 	} from '../lib/liveops-discovery.mjs';
 
-	type LiveOpsFilters = { project?: string; q?: string; tag?: string };
-	type PublicLiveOpsItem = {
-		endsAt?: string;
-		id: string;
-		projectId: string;
-		startsAt: string;
-		summary: string;
-		tags: readonly string[];
-		title: string;
-	};
+	type LiveOpsFilters = ReturnType<typeof readLiveOpsFilters>;
+	type PublicLiveOpsItem = import('../lib/liveops-discovery.mjs').PublicLiveOpsItem;
 
 	const apiBaseUrl = import.meta.env.PUBLIC_MS_LIVEOPSCONFIG_BASE_URL;
 	const requestCoordinator = createLatestLiveOpsRequestCoordinator();
@@ -67,14 +86,29 @@
 	}
 
 	const form = requireElement<HTMLFormElement>('#live-ops-filters');
+	const month = requireElement<HTMLInputElement>('#live-ops-month');
 	const query = requireElement<HTMLInputElement>('#live-ops-query');
-	const project = requireElement<HTMLInputElement>('#live-ops-project');
+	const project = requireElement<HTMLSelectElement>('#live-ops-project');
 	const tag = requireElement<HTMLInputElement>('#live-ops-tag');
 	const clear = requireElement<HTMLAnchorElement>('#live-ops-clear-filters');
 	const status = requireElement<HTMLElement>('#live-ops-status');
 	const emptyState = requireElement<HTMLElement>('#live-ops-empty-state');
 	const unavailableState = requireElement<HTMLElement>('#live-ops-unavailable-state');
 	const results = requireElement<HTMLUListElement>('#live-ops-results');
+	const tabs = document.querySelectorAll<HTMLAnchorElement>('a[data-period]');
+	const defaults = JSON.parse(project.dataset.projects!);
+	let directory = indexProjects(defaults);
+
+	function projectChoices(requested: string) {
+		const selected = directory.canonical(requested);
+		const options = directory.entries.map(item => new Option(item.title, item.id));
+		// A bookmarked legacy scope remains selectable even if its directory entry is missing.
+		if (selected && !options.some(item => item.value === selected)) options.push(new Option(selected, selected));
+		const all = interfaceText('events.all');
+		const allOption = new Option(all.text, ''); allOption.lang = all.locale;
+		project.replaceChildren(allOption, ...options);
+		project.value = selected;
+	}
 	const nextPage = requireElement<HTMLButtonElement>('#live-ops-next-page');
 
 	function filtersFromLocation(): LiveOpsFilters {
@@ -86,9 +120,28 @@
 	}
 
 	function writeForm(filters: LiveOpsFilters) {
+		month.value = filters.month ?? '';
 		query.value = filters.q ?? '';
-		project.value = filters.project ?? '';
+		projectChoices(filters.project ?? '');
 		tag.value = filters.tag ?? '';
+	}
+
+	function showPeriod(filters: LiveOpsFilters) {
+		const period = filters.period ?? 'current';
+		const params = serialiseLiveOpsFilters(filters);
+		params.delete('period');
+		if (filters.project) params.set('project', directory.canonical(filters.project));
+		chips(params);
+		clear.href = period === 'current' ? '/events/' : '/events/?period=' + period;
+		for (const tab of tabs) {
+			const next = tab.dataset.period;
+			if (period === next) tab.setAttribute('aria-current', 'page');
+			else tab.removeAttribute('aria-current');
+			const link = new URLSearchParams(params);
+			if (next && next !== 'current') link.set('period', next);
+			tab.href = link.size ? '/events/?' + link : '/events/';
+		}
+		return period;
 	}
 
 	function updateUrl(filters: LiveOpsFilters, cursor: string | undefined) {
@@ -113,31 +166,32 @@
 			const metadata = document.createElement('p');
 			const tags = document.createElement('p');
 
-			titleLink.href = `/events/${encodeURIComponent(item.id)}/`;
+			titleLink.href = publicEventHref(item);
 			titleLink.textContent = item.title;
 			title.append(titleLink);
 			summary.textContent = item.summary;
-			metadata.className = 'live-ops-meta';
-			metadata.textContent = `${item.projectId} · active from ${formatDate(item.startsAt)}${item.endsAt === undefined ? '' : ` to ${formatDate(item.endsAt)}`}`;
-			tags.className = 'live-ops-tags';
+			article.className = 'card event-card';
+			metadata.className = 'meta';
+			metadata.textContent = directory.label(item.projectId);
+			tags.className = 'actions';
 			for (const itemTag of item.tags) {
 				const tagLabel = document.createElement('span');
 				tagLabel.textContent = `#${itemTag}`;
 				tags.append(tagLabel);
 			}
 
-			article.append(title, summary, metadata, tags);
+			article.append(metadata, title, eventDates(item, [
+				interfaceText('eventdetail.starts').text, interfaceText('eventdetail.ends').text
+			]), summary, tags);
 			listItem.append(article);
 			return listItem;
 		}));
 	}
 
-	function formatDate(value: string): string {
-		return new Intl.DateTimeFormat('en-AU', {
-			dateStyle: 'medium',
-			timeStyle: 'short',
-			timeZone: 'UTC'
-		}).format(new Date(value));
+	function fixedText(node: HTMLElement, key: string, values: Record<string, string> = {}) {
+		const result = interfaceText(key);
+		node.textContent = result.text.replace(/\{([a-z]+)\}/g, (match, name) => values[name] ?? match);
+		node.lang = result.locale;
 	}
 
 	async function load(filters: LiveOpsFilters, cursor: string | undefined) {
@@ -146,38 +200,51 @@
 		const controller = new AbortController();
 		requestController = controller;
 		writeForm(filters);
-		clear.hidden = serialiseLiveOpsFilters(filters).size === 0;
+		const period = showPeriod(filters);
 		nextCursor = undefined;
-		status.textContent = 'Loading current events…';
+		fixedText(status, 'events.loading.' + period);
 		results.replaceChildren();
 		setAvailability(false);
 
 		try {
-			const response = await fetch(
-				createLiveOpsCatalogueUrl(apiBaseUrl, filters, cursor),
-				createPublicLiveOpsRequestInit(controller.signal)
-			);
+			const url = createLiveOpsCatalogueUrl(apiBaseUrl, filters, cursor);
+			const [response, projects] = await Promise.all([
+				fetch(url, createPublicLiveOpsRequestInit(controller.signal, url)),
+				loadPublicDirectory(apiBaseUrl, defaults, controller.signal)
+			]);
 			if (!isCurrentRequest()) return;
 			if (!response.ok) throw new Error(`Events API returned ${response.status}.`);
 
 			const responseBody = await response.json();
 			if (!isCurrentRequest()) return;
 			const catalogue = readPublicLiveOpsCatalogue(responseBody);
+			directory = projects;
+			projectChoices(project.value);
+			showPeriod(filters);
 			nextCursor = catalogue.nextCursor;
-			renderItems(catalogue.items);
-			emptyState.hidden = catalogue.items.length !== 0;
+			const items = catalogue.items.filter(item => overlapsMonth(item, filters.month));
+			renderItems(items);
+			emptyState.hidden = items.length !== 0;
 			nextPage.hidden = catalogue.nextCursor === undefined;
-			status.textContent = `Showing ${catalogue.items.length} current ${catalogue.items.length === 1 ? 'event' : 'events'}.`;
+			fixedText(emptyState, nextCursor ? 'events.empty.page' : 'events.empty.' + period);
+			fixedText(status, (items.length === 1 ? 'events.count.one.' : 'events.count.') + period, { count: String(items.length) });
 		} catch (error) {
 			if (!isCurrentRequest() || (error instanceof DOMException && error.name === 'AbortError')) return;
 			setAvailability(true);
-			status.textContent = 'Could not load current events.';
+			fixedText(status, 'events.failed.' + period);
 		}
 	}
 
+	const chips = filterPanel(form, clear, (params) => {
+		const filters = { ...readLiveOpsFilters(params), period: filtersFromLocation().period };
+		updateUrl(filters, undefined);
+		void load(filters, undefined);
+	});
 	form.addEventListener('submit', (event) => {
 		event.preventDefault();
 		const filters = readLiveOpsFilters(new URLSearchParams({
+			period: filtersFromLocation().period ?? 'current',
+			month: month.value,
 			project: project.value,
 			q: query.value,
 			tag: tag.value
@@ -189,8 +256,9 @@
 	clear.addEventListener('click', (event) => {
 		event.preventDefault();
 		form.reset();
-		updateUrl({}, undefined);
-		void load({}, undefined);
+		const filters = { period: filtersFromLocation().period };
+		updateUrl(filters, undefined);
+		void load(filters, undefined);
 	});
 
 	nextPage.addEventListener('click', () => {
@@ -205,81 +273,18 @@
 		void load(filters, cursorFromLocation());
 	});
 
+	window.addEventListener('pagehide', () => {
+		requestCoordinator.begin();
+		requestController?.abort();
+		results.replaceChildren();
+	});
+	window.addEventListener('pageshow', event => {
+		if (event.persisted) void load(filtersFromLocation(), cursorFromLocation());
+	});
 	void load(filtersFromLocation(), cursorFromLocation());
 </script>
-
 <style>
-	.live-ops-discovery {
-		max-width: 960px;
-		margin: 0 auto;
-	}
-
-	form {
-		display: grid;
-		grid-template-columns: repeat(4, minmax(0, 1fr));
-		gap: 1rem;
-		padding: 1rem;
-		border: 1px solid var(--theme-700);
-		border-radius: 0.5rem;
-	}
-
-	.filter-field {
-		display: grid;
-		gap: 0.25rem;
-	}
-
-	.filter-field-wide {
-		grid-column: span 2;
-	}
-
-	input,
-	select,
-	button {
-		min-height: 2.5rem;
-		font: inherit;
-	}
-
-	.filter-actions {
-		display: flex;
-		align-items: end;
-		gap: 1rem;
-		grid-column: span 2;
-	}
-
-	#live-ops-results {
-		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-		gap: 1rem;
-		padding: 0;
-		list-style: none;
-	}
-
-	#live-ops-results article {
-		height: 100%;
-		padding: 1rem;
-		border: 1px solid var(--theme-700);
-		border-radius: 0.5rem;
-	}
-
-	.live-ops-meta,
-	.live-ops-tags {
-		font-size: 0.85em;
-	}
-
-	.live-ops-tags {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 0.5rem;
-	}
-
-	@media (max-width: 720px) {
-		form {
-			grid-template-columns: 1fr;
-		}
-
-		.filter-field-wide,
-		.filter-actions {
-			grid-column: auto;
-		}
-	}
+	nav { display: flex; flex-wrap: wrap; gap: .25rem; }
+	nav a { padding: .6rem .7rem; border-radius: .5rem; }
+	nav a[aria-current] { background: var(--theme-500); color: white; text-decoration: underline; }
 </style>

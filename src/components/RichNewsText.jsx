@@ -3,7 +3,7 @@ import { createElement } from 'react';
 /**
  * Renders one already-normalised inline rich-document node.
  *
- * It never parses HTML. The static snapshot validator has reduced marks to the
+ * It never parses HTML. The public response validator has reduced marks to the
  * small News allowlist, then this component creates React elements directly.
  *
  * @param {{ marks?: readonly { attrs?: { href: string }, type: string }[], text: string }} props - Safe rich text node.

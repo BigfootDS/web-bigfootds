@@ -1,17 +1,19 @@
 ---
 title: 'Godot Semver Updater'
 description: 'A NodeJS tool that updates a Godot game version to a specified format, typically semantic versioning.'
-pubDate: 'Jul 11 2024'
-updatedDate: 'Aug 21 2026'
+pubDate: '2024-07-11'
+updatedDate: '2026-08-21'
 heroImage: 'https://opengraph.githubassets.com/1/BigfootDS/pkg-godot-semver-updater'
+section: 'Libraries and packages'
+purpose: 'Godot · Versioning'
+links:
+  - label: 'npm'
+    href: 'https://www.npmjs.com/package/@bigfootds/godot-semver-updater'
+  - label: 'GitHub'
+    href: 'https://github.com/BigfootDS/pkg-godot-semver-updater'
 ---
 
 Godot Semver Updater is an open-source npm package for updating the version values in a Godot project with a predictable semantic-versioning format.
-
-## Quick Info
-
-- [View the package on npm](https://www.npmjs.com/package/@bigfootds/godot-semver-updater)
-- [View the source on GitHub](https://github.com/BigfootDS/pkg-godot-semver-updater)
 
 ## What it provides
 

@@ -1,4 +1,5 @@
 import { readPublicMsAuthBaseUrl } from './browser-auth-session.mjs';
+import { websiteAuthMetadata } from './website-metadata.mjs';
 
 export const PASSWORD_RESET_REQUEST_PATH = '/v1/users/public/password-reset-requests';
 export const PASSWORD_RESET_COMPLETION_PATH = '/v1/users/public/password-resets';
@@ -114,9 +115,7 @@ function createPublicPasswordRecoveryRequest({ apiBaseUrl, body, pathname }) {
       headers: {
         accept: 'application/json',
         'content-type': 'application/json',
-        platformName: 'Website',
-        platformType: 'website',
-        productName: '@bigfootds/web-bigfootds'
+        ...websiteAuthMetadata()
       },
       method: 'POST',
       redirect: 'error',
@@ -135,7 +134,7 @@ async function sendPasswordRecoveryRequest(fetchImpl = fetch, request) {
   }
 
   if (!response.ok) {
-    throw new PasswordRecoveryError(response.status >= 500 ? 'unavailable' : 'rejected');
+    throw new PasswordRecoveryError(response.status >= 500 || response.status === 429 ? 'unavailable' : 'rejected');
   }
 }
 

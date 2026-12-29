@@ -8,6 +8,7 @@ import {
   createMsAuthLoginRequest,
   createMsAuthTokenPairRequestInit,
   createMsAuthVerificationRequest,
+  isCurrentSession,
   readPublicMsAuthBaseUrl,
   readStoredBrowserAuthSession,
   signInBrowserAuthSession,
@@ -179,4 +180,70 @@ test('treats malformed or unknown 403 error bodies as ordinary rejections withou
     (error) => error.kind === 'rejected' && !JSON.stringify(error).includes('private'));
     assert.equal(storage.getItem(BROWSER_AUTH_SESSION_STORAGE_KEY), null);
   }
+});
+
+test('a late verification cannot undo local sign-out or clear a different login', async () => {
+  const storage = new MemoryStorage();
+  const newer = { accessToken: 'access.next', refreshToken: 'refresh.next' };
+  for (const ok of [true, false]) {
+    writeStoredBrowserAuthSession(storage, { accessToken: 'access.old', refreshToken: 'refresh.old' });
+    const result = verifyStoredBrowserAuthSession({
+      apiBaseUrl: 'https://auth.example.test', storage,
+      fetchImpl: async () => {
+        if (ok) clearStoredBrowserAuthSession(storage);
+        else writeStoredBrowserAuthSession(storage, newer);
+        return Response.json({ accessToken: 'late.token' }, { status: ok ? 200 : 401 });
+      }
+    });
+    await assert.rejects(result, { kind: 'stale' });
+    assert.deepEqual(readStoredBrowserAuthSession(storage), ok ? undefined : newer);
+  }
+});
+
+test('a delayed renewal or rejection cannot change a signed-out or replaced login', async () => {
+  for (const status of [200, 403]) {
+    for (const next of [null, { accessToken: 'another', refreshToken: 'another-refresh' }]) {
+      const storage = new MemoryStorage();
+      writeStoredBrowserAuthSession(storage, session);
+      const deferred = Promise.withResolvers();
+      const result = verifyStoredBrowserAuthSession({ apiBaseUrl, storage, fetchImpl: () => deferred.promise });
+      if (next) writeStoredBrowserAuthSession(storage, next);
+      else clearStoredBrowserAuthSession(storage);
+      deferred.resolve(Response.json({ accessToken: 'late' }, { status }));
+      await assert.rejects(result, { kind: 'stale' });
+      assert.deepEqual(readStoredBrowserAuthSession(storage), next ?? undefined);
+    }
+  }
+});
+
+test('concurrent renewals for the same login still work and a late sign-in cannot replace another', async () => {
+  const storage = new MemoryStorage();
+  writeStoredBrowserAuthSession(storage, session);
+  const deferred = Promise.withResolvers();
+  const result = verifyStoredBrowserAuthSession({ apiBaseUrl, storage, fetchImpl: () => deferred.promise });
+  writeStoredBrowserAuthSession(storage, { ...session, accessToken: 'renewed-elsewhere' });
+  deferred.resolve(Response.json({ accessToken: 'also-valid' }));
+  assert.equal((await result).accessToken, 'also-valid');
+
+  clearStoredBrowserAuthSession(storage);
+  const pending = Promise.withResolvers();
+  const signIn = signInBrowserAuthSession({ apiBaseUrl, storage, email: 'fixture@example.test',
+    password: 'test-only', fetchImpl: () => pending.promise });
+  writeStoredBrowserAuthSession(storage, session);
+  pending.resolve(Response.json({ accessToken: 'late', refreshToken: 'late' }));
+  await assert.rejects(signIn, { kind: 'stale' });
+  assert.deepEqual(readStoredBrowserAuthSession(storage), session);
+});
+
+test('profile checks tolerate a renewed access token for this login only', () => {
+  const storage = new MemoryStorage();
+  assert.equal(isCurrentSession(storage, undefined), false);
+  writeStoredBrowserAuthSession(storage, session);
+  assert.equal(isCurrentSession(storage, session), true);
+  writeStoredBrowserAuthSession(storage, { ...session, accessToken: 'renewed' });
+  assert.equal(isCurrentSession(storage, session), true);
+  writeStoredBrowserAuthSession(storage, { ...session, refreshToken: 'different-login' });
+  assert.equal(isCurrentSession(storage, session), false);
+  clearStoredBrowserAuthSession(storage);
+  assert.equal(isCurrentSession(storage, session), false);
 });

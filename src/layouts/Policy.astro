@@ -1,0 +1,16 @@
+---
+import PublicPage from './PublicPage.astro';
+interface Props { title: string; description: string }
+---
+<PublicPage {...Astro.props}>
+	<article><slot />
+		<nav class="actions" aria-label="Policy links" data-interface-label="policy.links">
+			<a href="/policies/" data-interface-key="policy.all">All policies</a><a href="/contact/" data-interface-key="nav.contact">Contact</a>
+		</nav>
+	</article>
+</PublicPage>
+<style>
+	article { max-width: 48rem; margin: auto; line-height: 1.75; }
+	article :global(:is(h1,h2,h3)), nav { margin-top: 1.5rem; }
+	article :global([data-custom-class="body"]) { padding: 1rem; border-radius: .6rem; }
+</style>

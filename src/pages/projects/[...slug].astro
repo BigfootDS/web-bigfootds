@@ -12,10 +12,53 @@ export async function getStaticPaths() {
 }
 type Props = CollectionEntry<'projectPages'>;
 
+import { pageProjectId } from '../../lib/event-project-options.mjs';
 const post = Astro.props;
+const projectId = pageProjectId(post.id);
 const { Content } = await render(post);
 ---
 
-<BlogPost {...post.data}>
+<BlogPost projectId={post.id} {...post.data} tags={post.data.purpose}>
 	<Content />
+	<aside data-local-project={post.id} id="quick-info" class="panel" slot="links">
+		<h2 data-interface-key="page.quick">Quick links</h2>
+		<p data-interface-key={'project.' + post.id + '.purpose'}>{post.data.purpose}</p>
+		{post.data.links.map(({ label, href }) => (
+			<a class:list={{ button: label === 'Steam store', primary: label === 'Steam store' }} href={href}>{label} ↗</a>
+		))}
+		{post.data.section === 'Games' && <a href={'/events/?project=' + projectId} data-interface-key="page.events">Related Events</a>}
+		<a href={'/news/?project=' + projectId} data-interface-key="page.news">Related News</a>
+		<a href="https://support.bigfootds.com/" referrerpolicy="no-referrer" data-interface-key="page.help">Get help ↗</a>
+		<a href="/projects/" data-interface-key="events.all">All projects</a>
+	</aside>
 </BlogPost>
+<script>
+  import { loadPublicDirectory } from '../../lib/public-project-directory.mjs';
+  import { pageProjectId } from '../../lib/event-project-options.mjs';
+  import { readDiscoveryPreferences } from '../../lib/discovery-preferences.mjs';
+  import { parseTranslationCsv } from '../../lib/interface-csv.mjs';
+  import { translateProject } from '../../lib/project-text.mjs';
+  const locale = readDiscoveryPreferences().locale;
+  if (!locale.startsWith('en-') && locale !== 'en') {
+    void import('../../translations/projects.csv?raw').then(({ default: csv }) => {
+      translateProject(document, parseTranslationCsv(csv), locale);
+    }).catch(() => { /* The full English article is already readable offline. */ });
+  }
+  const controller = new AbortController();
+  window.addEventListener('pagehide', () => controller.abort(), { once:true });
+  void loadPublicDirectory(import.meta.env.PUBLIC_MS_LIVEOPSCONFIG_BASE_URL, [], controller.signal).then(directory => {
+    if (controller.signal.aborted) return;
+    for (const node of document.querySelectorAll<HTMLElement>('[data-local-project]')) {
+      const id = pageProjectId(node.dataset.localProject!);
+      const title = directory.label(id);
+      if (title === id) continue;
+      const heading = document.querySelector('h1');
+      if (heading) heading.textContent = title;
+    }
+  });
+</script>
+<style>
+	aside { scroll-margin-top: 12rem; align-self: start; }
+	aside a { display: block; padding-block: .45rem; }
+	@media (width < 46rem) { aside { grid-row: 1; } }
+</style>

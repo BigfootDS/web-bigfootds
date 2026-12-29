@@ -1,4 +1,5 @@
 import { readPublicMsAuthBaseUrl } from './browser-auth-session.mjs';
+import { websiteAuthMetadata } from './website-metadata.mjs';
 
 /** A neutral onboarding error that retains no input or service response detail. */
 export class AccountOnboardingError extends Error {
@@ -75,8 +76,7 @@ function createRequest(apiBaseUrl, pathname, body) {
     url: new URL(pathname, readPublicMsAuthBaseUrl(apiBaseUrl)),
     init: {
       body: JSON.stringify(body), cache: 'no-store', credentials: 'omit',
-      headers: { accept: 'application/json', 'content-type': 'application/json',
-        platformName: 'Website', platformType: 'website', productName: '@bigfootds/web-bigfootds' },
+      headers: { accept: 'application/json', 'content-type': 'application/json', ...websiteAuthMetadata() },
       method: 'POST', redirect: 'error', referrerPolicy: 'no-referrer'
     }
   };

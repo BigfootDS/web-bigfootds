@@ -12,17 +12,11 @@ const maximumQueryLength = 120;
 const slugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 /**
- * Selects the small public index sent to a visitor's browser. Full article
- * bodies remain available only to the server while it generates individual
- * static article pages, preventing the discovery page from duplicating every
- * published body in one response.
- *
- * The item, field, and total payload limits fail the build with a useful error
- * before a growing archive can make the static discovery page impractical.
- *
- * @param {readonly PublicNewsSourcePost[]} posts - Validated generator snapshot.
+ * Keep only searchable presentation fields after validating the public list.
+ * Reject an oversized archive before indexing or rendering any cards.
+ * @param {readonly PublicNewsSourcePost[]} posts - public list.
  * @returns {readonly PublicNewsDiscoveryPost[]} Bounded metadata for browser filtering.
- * @throws {Error} When the snapshot exceeds discovery-page safety limits.
+ * @throws {Error} When the list exceeds discovery-page safety limits.
  */
 export function createNewsDiscoveryIndex(posts) {
   if (posts.length > MAXIMUM_DISCOVERY_ITEM_COUNT) {
@@ -63,7 +57,7 @@ export function createNewsDiscoveryIndex(posts) {
  */
 export function readNewsFilters(searchParams) {
   const q = normaliseQuery(searchParams.get('q'));
-  const project = normaliseSlug(searchParams.get('project'));
+  const project = normaliseProject(searchParams.get('project'));
   const category = normaliseSlug(searchParams.get('category'));
   const tag = normaliseSlug(searchParams.get('tag'));
 
@@ -85,7 +79,7 @@ export function readNewsFilters(searchParams) {
 export function serialiseNewsFilters(filters) {
   const parameters = new URLSearchParams();
   const q = normaliseQuery(filters.q ?? null);
-  const project = normaliseSlug(filters.project ?? null);
+  const project = normaliseProject(filters.project ?? null);
   const category = normaliseSlug(filters.category ?? null);
   const tag = normaliseSlug(filters.tag ?? null);
 
@@ -99,21 +93,22 @@ export function serialiseNewsFilters(filters) {
 
 /**
  * Applies literal, case-insensitive matching to data already published in the
- * build snapshot. This performs no network request and deliberately does not
+ * public list. This performs no network request and deliberately does not
  * interpret a visitor's query as a regular expression.
  *
- * @param {readonly PublicNewsDiscoveryPost[]} posts - Build-time public posts.
+ * @param {readonly PublicNewsDiscoveryPost[]} posts - Public posts from this visit.
  * @param {{ category?: string, project?: string, q?: string, tag?: string }} filters - URL-derived filter state.
+ * @param {(id: string) => string} [canonical] Resolve historical keys without altering the stored post.
  * @returns {readonly PublicNewsDiscoveryPost[]} Matching posts in source order.
  */
-export function filterPublicNews(posts, filters) {
+export function filterPublicNews(posts, filters, canonical = id => id) {
   const normalisedQuery = normaliseSearchText(filters.q ?? '');
-  const project = normaliseSlug(filters.project ?? null);
+  const project = normaliseProject(filters.project ?? null);
   const category = normaliseSlug(filters.category ?? null);
   const tag = normaliseSlug(filters.tag ?? null);
 
   return posts.filter((post) => {
-    if (project !== undefined && post.projectId !== project) return false;
+    if (project !== undefined && canonical(post.projectId) !== canonical(project)) return false;
     if (category !== undefined && post.category !== category) return false;
     if (tag !== undefined && !post.tags.includes(tag)) return false;
 
@@ -129,11 +124,11 @@ export function filterPublicNews(posts, filters) {
 }
 
 /**
- * Lists the controlled filter choices from the static snapshot. Keeping these
+ * Lists the controlled filter choices from the public list. Keeping these
  * values data-derived stops URL filters from implying unpublished categories,
- * projects, or tags that are not in the current public build.
+ * projects, or tags that are not in the current public list.
  *
- * @param {readonly PublicNewsDiscoveryPost[]} posts - Build-time public posts.
+ * @param {readonly PublicNewsDiscoveryPost[]} posts - Public posts from this visit.
  * @returns {{ categories: readonly string[], projects: readonly string[], tags: readonly string[] }} Sorted option values.
  */
 export function getNewsFilterOptions(posts) {
@@ -172,6 +167,13 @@ function normaliseQuery(value) {
 
   const normalised = value.normalize('NFKC').trim().slice(0, maximumQueryLength);
   return normalised === '' ? undefined : normalised;
+}
+
+/** Registered aliases allow dots and underscores. Retain existing News slugs too. */
+function normaliseProject(value) {
+  if (typeof value !== 'string') return undefined;
+  const key = value.normalize('NFKC').trim().toLowerCase();
+  return /^[a-z][a-z0-9._-]{0,79}$/.test(key) ? key : normaliseSlug(value);
 }
 
 function normaliseSlug(value) {

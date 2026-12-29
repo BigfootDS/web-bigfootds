@@ -8,11 +8,11 @@ import ProfileDiscovery from '../../components/ProfileDiscovery.jsx';
 <!doctype html>
 <html lang="en">
 	<head>
-		<BaseHead title="Profiles" description="Find public BigfootDS profiles." />
+		<BaseHead title="Find players" titleKey="profile.find" description="Find public BigfootDS profiles." />
 	</head>
 	<body>
 		<Header />
-		<main>
+		<main class="public account-page">
 			<ProfileDiscovery client:load apiBaseUrl={import.meta.env.PUBLIC_MS_ACCOUNTS_BASE_URL} />
 		</main>
 		<Footer />

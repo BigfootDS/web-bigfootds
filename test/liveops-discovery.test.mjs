@@ -9,6 +9,8 @@ import {
   createLatestLiveOpsRequestCoordinator,
   createPublicLiveOpsRequestInit,
   readLiveOpsCursor,
+  publicEventHref,
+  overlapsMonth,
   readLiveOpsFilters,
   readPublicLiveOpsCatalogue,
   readPublicLiveOpsEvent,
@@ -56,14 +58,14 @@ test('builds an anonymous public catalogue request from a bare public origin', (
     tag: 'event'
   }, 'cGFnZTox');
 
-  assert.equal(url.toString(), `https://liveops.bigfootds.dev/api/v1/events?q=Spring&project=thebestestbeehive&tag=event&cursor=cGFnZTox&limit=${LIVE_OPS_PAGE_SIZE}`);
+  assert.equal(url.toString(), `https://liveops.bigfootds.dev/api/v1/events?q=Spring&project=thebestestbeehive&tag=event&cursor=cGFnZTox&limit=${LIVE_OPS_PAGE_SIZE}&locale=en-AU`);
   assert.throws(() => createLiveOpsCatalogueUrl(undefined, {}), /PUBLIC_MS_LIVEOPSCONFIG_BASE_URL is required/);
   assert.throws(() => createLiveOpsCatalogueUrl('https://user:pass@liveops.bigfootds.dev', {}), /bare HTTPS origin/);
   assert.throws(() => createLiveOpsCatalogueUrl('https://liveops.bigfootds.dev/api', {}), /bare HTTPS origin/);
   assert.equal(createLiveOpsCatalogueUrl('http://127.0.0.1:8080', {}).origin, 'http://127.0.0.1:8080');
   assert.equal(
     createEventDetailUrl('https://liveops.bigfootds.dev', 'evt_0123456789abcdef0123456789abcdef').toString(),
-    'https://liveops.bigfootds.dev/api/v1/events/evt_0123456789abcdef0123456789abcdef'
+    'https://liveops.bigfootds.dev/api/v1/events/evt_0123456789abcdef0123456789abcdef?locale=en-AU'
   );
   assert.throws(() => createEventDetailUrl('https://liveops.bigfootds.dev', '../private-key'), /Event ID must be an opaque evt_ identifier/);
 });
@@ -124,6 +126,14 @@ test('uses an anonymous, no-referrer request for public catalogue reads', () => 
   assert.equal(request.cache, 'no-store');
   assert.equal(request.credentials, 'omit');
   assert.deepEqual(request.headers, { accept: 'application/json' });
+  const catalogue = new URL('https://events.example.test/api/v1/events?locale=zh-Hant&region=AU&q=private');
+  assert.deepEqual(createPublicLiveOpsRequestInit(controller.signal, catalogue).headers, {
+    accept: 'application/json; bds-view=2', contentLanguage: 'zh-Hant', discoveryRegion: 'AU'
+  });
+  const detail = new URL('https://events.example.test/api/v1/events/current?locale=fr-CA');
+  assert.deepEqual(createPublicLiveOpsRequestInit(controller.signal, detail).headers, {
+    accept: 'application/json; bds-view=2', contentLanguage: 'fr-CA'
+  });
   assert.equal(request.referrerPolicy, 'no-referrer');
   assert.equal(request.signal, controller.signal);
 });
@@ -135,4 +145,46 @@ test('marks an older page request stale after a newer request begins', () => {
 
   assert.equal(firstRequestIsCurrent(), false);
   assert.equal(secondRequestIsCurrent(), true);
+});
+
+test('shares a valid local month without passing it to the Events API', () => {
+  const filters = readLiveOpsFilters(new URLSearchParams('month=2026-12&tag=festival'));
+  assert.equal(filters.month, '2026-12');
+  assert.equal(serialiseLiveOpsFilters(filters).get('month'), '2026-12');
+  const url = createLiveOpsCatalogueUrl('https://events.example.test', filters);
+  assert.equal(url.searchParams.get('month'), null);
+  assert.equal(url.searchParams.get('tag'), 'festival');
+  assert.deepEqual(readLiveOpsFilters(new URLSearchParams('month=2026-13')), {});
+});
+
+test('keeps approved periods in shared filters and requests exact runs with distinct permanent links', () => {
+  const base = 'https://events.example.test';
+  for (const period of ['upcoming', 'past']) {
+    const filters = readLiveOpsFilters(new URLSearchParams({ period, month: '2026-09', tag: 'festival' }));
+    const url = createLiveOpsCatalogueUrl(base, filters, 'cursor');
+    assert.equal(url.searchParams.get('period'), period);
+    assert.equal(url.searchParams.get('cursor'), 'cursor');
+    assert.equal(url.searchParams.get('month'), null);
+    assert.deepEqual(readLiveOpsFilters(serialiseLiveOpsFilters(filters)), filters);
+  }
+  for (const period of ['current', 'other']) assert.deepEqual(readLiveOpsFilters(new URLSearchParams({ period })), {});
+  const [first] = publicCatalogue.items;
+  const second = { ...first, startsAt: '2026-09-13T00:00:00.000Z', endsAt: '2026-09-14T00:00:00.000Z' };
+  const { items } = readPublicLiveOpsCatalogue({ items: [first, second] });
+  assert.notEqual(publicEventHref(first), publicEventHref(second));
+  for (const event of items) {
+    const page = new URL(publicEventHref(event), base);
+    assert.equal(page.pathname, '/events/current/');
+    assert.equal(page.searchParams.get('id'), event.id);
+    assert.equal(page.searchParams.get('run'), event.startsAt);
+  }
+});
+
+test('month filtering includes open runs and omits runs ending at local midnight on the first', () => {
+  const startsAt = new Date(2026, 10, 30, 22).toISOString();
+  assert.equal(overlapsMonth({ startsAt }, '2026-12'), true);
+  assert.equal(overlapsMonth({ startsAt, endsAt: new Date(2026, 11, 1).toISOString() }, '2026-12'), false);
+  assert.equal(overlapsMonth({ startsAt, endsAt: new Date(2026, 11, 1, 1).toISOString() }, '2026-12'), true);
+  assert.equal(overlapsMonth({ startsAt: new Date(2027, 0, 1).toISOString() }, '2026-12'), false);
+  assert.equal(overlapsMonth({ startsAt }, undefined), true);
 });

@@ -1,99 +1,64 @@
 ---
-import { createNewsDiscoveryIndex, getNewsFilterOptions } from '../lib/news-discovery.mjs';
-import { serialiseJsonForScript } from '../lib/json-for-script.mjs';
-import FormattedDate from './FormattedDate.astro';
-
-interface PublicNewsPost {
-	category: string;
-	content: {
-		body: string;
-		locale: string;
-		summary: string;
-		title: string;
-	};
-	id: string;
-	projectId: string;
-	publishAt: string;
-	tags: readonly string[];
-}
-
-const { posts } = Astro.props as { posts: readonly PublicNewsPost[] };
-const discoveryPosts = createNewsDiscoveryIndex(posts);
-const options = getNewsFilterOptions(discoveryPosts);
-const serialisedPosts = serialiseJsonForScript(discoveryPosts);
+import { eventProjectOptions } from '../lib/event-project-options.mjs';
+import { getCollection } from 'astro:content';
+const defaults = eventProjectOptions(await getCollection('projectPages'));
 ---
 
 <section class="news-discovery" aria-labelledby="news-discovery-heading">
-	<h1 id="news-discovery-heading">News</h1>
-	<p>Browse published BigfootDS news, or search titles and summaries before narrowing by project, category, or tag.</p>
-
-	<form id="news-filters" action="/news/" method="get">
+	<div class="section-heading">
+		<h1 id="news-discovery-heading" data-interface-key="discovery.news">News</h1>
+		<div class="actions">
+			<button data-search type="button" hidden data-interface-key="events.search">Search +</button>
+		</div>
+	</div>
+	<form hidden class="filters panel" id="news-filters" action="/news/" method="get">
 		<div class="filter-field filter-field-wide">
-			<label for="news-query">Search titles and summaries</label>
+			<label for="news-query" data-interface-key="discovery.search">Search titles and summaries</label>
 			<input id="news-query" name="q" type="search" maxlength="120" autocomplete="off" />
 		</div>
 		<div class="filter-field">
-			<label for="news-project">Project</label>
-			<select id="news-project" name="project">
-				<option value="">All projects</option>
-				{options.projects.map((project) => <option value={project}>{project}</option>)}
+			<label for="news-project" data-interface-key="discovery.project">Project</label>
+			<select id="news-project" name="project" data-projects={JSON.stringify(defaults)}>
+				<option value="" data-interface-key="events.all">All projects</option>
 			</select>
 		</div>
 		<div class="filter-field">
-			<label for="news-category">Category</label>
+			<label for="news-category" data-interface-key="discovery.category">Category</label>
 			<select id="news-category" name="category">
-				<option value="">All categories</option>
-				{options.categories.map((category) => <option value={category}>{category}</option>)}
+				<option value="" data-interface-key="news.categories">All categories</option>
 			</select>
 		</div>
 		<div class="filter-field">
-			<label for="news-tag">Tag</label>
+			<label for="news-tag" data-interface-key="discovery.tag">Tag</label>
 			<select id="news-tag" name="tag">
-				<option value="">All tags</option>
-				{options.tags.map((tag) => <option value={tag}>{tag}</option>)}
+				<option value="" data-interface-key="news.tags">All tags</option>
 			</select>
 		</div>
 		<div class="filter-actions">
-			<button type="submit">Apply filters</button>
-			<a href="/news/" id="news-clear-filters">Clear filters</a>
+			<button type="submit" data-interface-key="discovery.apply">Apply filters</button>
+			<button type="button" data-close data-interface-key="discovery.close">Close filters</button>
 		</div>
 	</form>
+	<div class="chips actions"><a href="/news/" id="news-clear-filters" hidden data-interface-key="discovery.clear">Clear all</a></div>
 
-	<p id="news-result-count" aria-live="polite"></p>
-	<p id="news-empty-state" hidden>No published news matches those filters. Try clearing a filter or searching for something else.</p>
-	<noscript><p>News search and filters need JavaScript because this is a static site. All published news is still listed below.</p></noscript>
-
-	<ul id="news-results">
-		{
-			posts.map((post) => (
-				<li data-news-id={post.id}>
-					<article>
-						<p class="news-meta"><FormattedDate date={new Date(post.publishAt)} /> · {post.category}</p>
-						<h2><a href={`/news/${post.id}/`}>{post.content.title}</a></h2>
-						<p>{post.content.summary}</p>
-						<p class="news-tags">{post.tags.map((tag) => <span>#{tag}</span>)}</p>
-						<p class="news-source">MS-News source: <code>{post.id}</code></p>
-					</article>
-				</li>
-			))
-		}
-	</ul>
+	<p id="news-result-count" class="sr-only" aria-live="polite"></p>
+	<p id="news-empty-state" hidden data-interface-key="news.empty">No published news matches those filters. Try clearing a filter or searching for something else.</p>
+	<noscript><p>Enable JavaScript to read News.</p></noscript>
+	<p id="news-status" role="status"></p>
+	<ul id="news-results" class="cards"></ul>
+	<button type="button" id="news-more" hidden data-interface-key="news.more">Show more stories</button>
 </section>
 
-<script id="news-publication-data" type="application/json" is:inline set:html={serialisedPosts}></script>
 <script>
+	import { setInterfaceText, translateInterface } from '../lib/interface-text.mjs';
+	translateInterface(document.querySelector('.news-discovery'));
+	import { loadPublicDirectory } from '../lib/public-project-directory.mjs';
+	import { indexProjects, newsProjectIndex } from '../lib/event-project-options.mjs';
+	import { filterPanel } from '../lib/filter-panel';
 	import { filterPublicNews, readNewsFilters, serialiseNewsFilters } from '../lib/news-discovery.mjs';
 
-	type NewsFilters = { category?: string; project?: string; q?: string; tag?: string };
-	type PublicNewsPost = {
-		category: string;
-		id: string;
-		projectId: string;
-		publishAt: string;
-		summary: string;
-		tags: readonly string[];
-		title: string;
-	};
+	type NewsFilters = ReturnType<typeof readNewsFilters>;
+	type PublicNewsPost = import('../lib/news-discovery.mjs').PublicNewsDiscoveryPost;
 
 	function requireElement<T extends Element>(selector: string): T {
 		const element = document.querySelector<T>(selector);
@@ -113,30 +78,35 @@ const serialisedPosts = serialiseJsonForScript(discoveryPosts);
 	const clear = requireElement<HTMLAnchorElement>('#news-clear-filters');
 	const resultCount = requireElement<HTMLElement>('#news-result-count');
 	const emptyState = requireElement<HTMLElement>('#news-empty-state');
-	const data = requireElement<HTMLScriptElement>('#news-publication-data');
-
-	const cards = new Map(
-		[...document.querySelectorAll<HTMLElement>('[data-news-id]')]
-			.map((card) => [card.dataset.newsId ?? '', card])
-	);
-	const posts = JSON.parse(data.textContent ?? '[]') as readonly PublicNewsPost[];
-
-	function render(filters: NewsFilters) {
+	const results = requireElement<HTMLUListElement>('#news-results');
+	const cards = new Map<string, HTMLLIElement>();
+	const defaults = JSON.parse(project.dataset.projects!);
+	let directory = indexProjects(defaults);
+	import { createNewsDiscoveryIndex, getNewsFilterOptions } from '../lib/news-discovery.mjs';
+	import { onNewsVisit, newsCard } from '../lib/news-cards.mjs';
+	let posts: readonly PublicNewsPost[] = [];
+	const more = requireElement<HTMLButtonElement>('#news-more');
+	let limit = 4;
+	function render(filters: NewsFilters, count = 4) {
+		limit = count;
 		query.value = filters.q ?? '';
-		project.value = filters.project ?? '';
+		project.value = filters.project ? directory.canonical(filters.project) : '';
 		category.value = filters.category ?? '';
 		tag.value = filters.tag ?? '';
 
-		const matchingPosts = filterPublicNews(posts, filters);
-		const matchingIds = new Set(matchingPosts.map((post) => post.id));
+		const matchingPosts = filterPublicNews(posts, filters, directory.canonical);
+		const matchingIds = new Set(matchingPosts.slice(0, limit).map((post) => post.id));
 
 		for (const [id, card] of cards) {
 			card.hidden = !matchingIds.has(id);
 		}
 
-		resultCount.textContent = `${matchingPosts.length} published ${matchingPosts.length === 1 ? 'post' : 'posts'} found.`;
+		more.hidden = matchingPosts.length <= limit;
+		setInterfaceText(resultCount, 'news.count', { count: matchingPosts.length });
 		emptyState.hidden = matchingPosts.length !== 0;
-		clear.hidden = serialiseNewsFilters(filters).size === 0;
+		const params = serialiseNewsFilters(filters);
+		if (filters.project) params.set('project', directory.canonical(filters.project));
+		chips(params);
 	}
 
 	function updateUrl(filters: NewsFilters) {
@@ -149,6 +119,17 @@ const serialisedPosts = serialiseJsonForScript(discoveryPosts);
 		return readNewsFilters(new URLSearchParams(window.location.search));
 	}
 
+	more.onclick = () => {
+		const previous = limit;
+		render(filtersFromLocation(), limit + 4);
+		const visible = [...cards.values()].filter(card => !card.hidden);
+		visible[previous]?.querySelector('a')?.focus();
+	};
+	const chips = filterPanel(form, clear, (params) => {
+		const filters = readNewsFilters(params);
+		updateUrl(filters);
+		render(filters);
+	});
 	form.addEventListener('submit', (event) => {
 		event.preventDefault();
 		const filters = readNewsFilters(new URLSearchParams({
@@ -169,80 +150,55 @@ const serialisedPosts = serialiseJsonForScript(discoveryPosts);
 	});
 
 	window.addEventListener('popstate', () => render(filtersFromLocation()));
-	render(filtersFromLocation());
-</script>
-
-<style>
-	.news-discovery {
-		max-width: 960px;
-		margin: 0 auto;
+	const status = requireElement<HTMLElement>('#news-status');
+	const search = requireElement<HTMLButtonElement>('[data-search]');
+	let controller: AbortController | undefined;
+	function reset() {
+		controller?.abort();
+		cards.clear();
+		posts = [];
+		results.replaceChildren();
+		for (const select of [category, tag, project]) select.length = 1;
+		form.hidden = search.hidden = more.hidden = emptyState.hidden = true;
+		search.setAttribute('aria-expanded', 'false');
+		setInterfaceText(search, 'events.search');
+		resultCount.textContent = '';
+		chips(new URLSearchParams());
 	}
 
-	form {
-		display: grid;
-		grid-template-columns: repeat(4, minmax(0, 1fr));
-		gap: 1rem;
-		padding: 1rem;
-		border: 1px solid var(--theme-700);
-		border-radius: 0.5rem;
-	}
-
-	.filter-field {
-		display: grid;
-		gap: 0.25rem;
-	}
-
-	.filter-field-wide {
-		grid-column: span 2;
-	}
-
-	input,
-	select,
-	button {
-		min-height: 2.5rem;
-		font: inherit;
-	}
-
-	.filter-actions {
-		display: flex;
-		align-items: end;
-		gap: 1rem;
-		grid-column: span 2;
-	}
-
-	#news-results {
-		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-		gap: 1rem;
-		padding: 0;
-		list-style: none;
-	}
-
-	#news-results article {
-		height: 100%;
-		padding: 1rem;
-		border: 1px solid var(--theme-700);
-		border-radius: 0.5rem;
-	}
-
-	.news-meta,
-	.news-source,
-	.news-tags {
-		font-size: 0.85em;
-	}
-
-	.news-tags {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 0.5rem;
-	}
-
-	@media (max-width: 720px) {
-		form,
-		.filter-field-wide,
-		.filter-actions {
-			grid-column: auto;
-			grid-template-columns: 1fr;
+	function projects() {
+		const ids = [...new Set(posts.map(post => directory.canonical(post.projectId)))];
+		project.length = 1;
+		for (const id of ids.sort((a, b) => directory.label(a).localeCompare(directory.label(b)))) {
+			project.add(new Option(directory.label(id), id));
 		}
 	}
-</style>
+
+	onNewsVisit(status, reset, (stories, media) => {
+		posts = createNewsDiscoveryIndex(stories);
+		const options = getNewsFilterOptions(posts);
+		for (const value of options.tags) tag.add(new Option(value, value));
+		for (const value of options.categories) category.add(new Option(value, value));
+		for (const story of stories) cards.set(story.id, newsCard(story, media, 'h2'));
+		results.replaceChildren(...cards.values());
+		search.hidden = false;
+		directory = indexProjects(defaults);
+		projects();
+		render(filtersFromLocation());
+
+		// A slower directory lookup must not discard an unsubmitted search.
+		controller = new AbortController();
+		const { signal } = controller;
+		void loadPublicDirectory(import.meta.env.PUBLIC_MS_LIVEOPSCONFIG_BASE_URL, defaults, signal).then(current => {
+			if (signal.aborted) return;
+			const draft = [query.value, project.value, tag.value, category.value];
+			directory = newsProjectIndex(current, defaults);
+			projects();
+			render(filtersFromLocation(), limit);
+			query.value = draft[0];
+			project.value = draft[1] ? directory.canonical(draft[1]) : '';
+			tag.value = draft[2];
+			category.value = draft[3];
+		});
+	});
+</script>

@@ -1,12 +1,10 @@
 /**
  * Selects the most recent public News items for the static home page.
  *
- * The MS-News snapshot is already validated and newest-first when Astro loads
- * it. Returning an empty list is intentional: Home must omit the section when
- * a deployment has no published News rather than displaying placeholder copy.
+ * Hide the section when there is no public News to display.
  *
  * @template T
- * @param {readonly T[]} posts - Newest-first public News snapshot.
+ * @param {readonly T[]} posts - Newest-first public News results.
  * @param {number} [maximum=3] - Small visual-card limit for Home.
  * @returns {readonly T[]} Bounded newest-first selection.
  */

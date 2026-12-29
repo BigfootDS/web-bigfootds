@@ -8,12 +8,12 @@ import PasswordResetRequestPanel from '../../../components/PasswordResetRequestP
 <!doctype html>
 <html lang="en">
 	<head>
-		<BaseHead title="Reset your password" description="Request a BigfootDS password-reset link." />
+		<BaseHead title="Reset your password" titleKey="reset.tab" description="Request a BigfootDS password-reset link." />
 		<meta name="referrer" content="no-referrer" />
 	</head>
 	<body>
 		<Header />
-		<main>
+		<main class="public account-page">
 			<PasswordResetRequestPanel client:only="react" apiBaseUrl={import.meta.env.PUBLIC_MS_AUTH_BASE_URL} />
 			<noscript>
 				<p>Password reset needs JavaScript to send a secure request. Please enable JavaScript and try again.</p>

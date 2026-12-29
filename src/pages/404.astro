@@ -1,0 +1,13 @@
+---
+import PublicPage from '../layouts/PublicPage.astro';
+import Unavailable from '../components/Unavailable.astro';
+---
+<PublicPage title="Page unavailable" titleKey="page.unavailable" description="Check the address or try the BigfootDS sitemap.">
+	<meta slot="head" name="robots" content="noindex" />
+	<Unavailable />
+</PublicPage>
+<script>
+	import { liveContentLink } from '../lib/news-legacy-redirects.mjs';
+	const target = liveContentLink(new URL(location.href));
+	if (target) location.replace(target);
+</script>

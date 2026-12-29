@@ -21,15 +21,31 @@ Building this as a classroom example / optional extra-curricular example project
 
 The repository of this front-end web-app is publicly visible since it holds no API keys or other sensitive data - the back-end servers / microservices will remain private though, as they do have keys and security logic that would become useless if it were public. White-label projects of the back-ends will be made during classes, it's really not special - but things like the JWT decryption keys cannot be shared.
 
-## Core website journeys
+## Public website candidate
 
-The primary header keeps the current public journeys compact: Home, About, News, Projects and Accounts. Home uses the generated public MS-News snapshot to feature up to three latest published posts, then features up to three explicitly selected project pages. If a build contains no public News, it omits that section instead of using placeholder content.
+[Screen index](docs/wireframes/README.md) · [Pencil source](docs/wireframes/BigfootDS-Main.epgz)
 
-`/projects/` is a static directory rather than a service-backed catalogue. It supports literal title-and-description search, the existing Available now/Coming soon split (derived only from the optional project publication date), and newest, oldest or title sorting. Its state is shareable through `q`, `availability`, and `sort` query parameters. The directory intentionally does not claim technology, brand, platform or richer project-status metadata until those fields exist in the content source.
+Home, Projects, News and Events use the selected language. The footer saves the language and optional Discovery region locally. The header identifies machine translations outside the English language family. Registration suggests a country only after Auth accepts the request, using a regional browser preference. An explicit choice or a cleared region takes precedence. The region is a discovery hint.
 
-An optional `featuredOrder` integer on a project entry is an editorial Home-page decision, not a publication state. Home displays the lowest numbered entries first, so an in-development project can be deliberately featured without being labelled available. Keep the values unique and small; the Home layout currently shows its first three entries.
+Home shows up to three current stories and three featured projects. The project directory uses the local project articles and can resolve project labels through LiveOps. Each visit to News and Events reads the public services. A missing translation may fall back to Australian English. A service failure shows the unavailable state. The browser filters News locally. JavaScript and reachable services are required.
 
-Public Events and public profile lookup remain available from their direct URLs, while staff News administration remains unlinked from public navigation. Forum work is deliberately deferred until MS-Forum has a separately approved runnable service contract.
+Use `/news/article/?id=…` and `/events/current/?id=…&run=…` for detail links. The Pages 404 document recovers older links in JavaScript. A crawler may still get HTTP 404. Articles and Event runs have no static copies or individual sitemap entries. A rewarded Event still opens, with a translated message explaining that claiming is unavailable. There is no RSS feed, hourly task or editorial build trigger.
+
+## Building and checking the site
+
+Use Node 24 and the lockfile. Run `npm ci`, `npm test`, `npm run astro -- check`, `npm run test:build` and `npm run test:language-layout`. The last two need Chromium. Set `CHROMIUM_EXECUTABLE_PATH` when necessary. The build check uses a loopback fixture, refuses service reads during compilation, checks old links and content changes, and exercises registration and profile editing with intercepted responses. The layout test uses that fixture output. Never publish it.
+
+For a deployment rehearsal use a fresh checkout, production dependencies and the reviewed public settings. The workflow exposes each Actions variable to Astro with a `PUBLIC_` prefix. Provide only these five browser origins.
+
+| Actions variable | Public origin |
+| --- | --- |
+| `MS_AUTH_BASE_URL` | `https://auth.bigfootds.dev/` |
+| `MS_ACCOUNTS_BASE_URL` | `https://accounts.bigfootds.dev/` |
+| `MS_USERRELATIONS_BASE_URL` | `https://userrelations.bigfootds.dev/` |
+| `MS_NEWS_BASE_URL` | `https://news.bigfootds.dev/` |
+| `MS_LIVEOPSCONFIG_BASE_URL` | `https://liveopsconfig.bigfootds.dev/` |
+
+Run `npm run build` followed by `node scripts/check-pages.mjs`. The second command checks the delivered routes, browser hosts and deferred API paths. A changed origin needs review. The [Pages workflow](.github/workflows/cd.yml) verifies the output before upload and requires the exact approved `main` SHA in `PAGES_DEPLOY_SHA`. Archive and verify the previous deployment before any authorised switch. Recover only from a compatible copy after checking its publication dates and withdrawals. No deployment is authorised by these instructions.
 
 ## Browser account sessions
 
@@ -57,16 +73,6 @@ At this foundation stage, the browser sends a token pair only to MS-Auth:
 
 Do not reuse those header names blindly for another microservice. Each future authenticated browser feature must document and test that service's pair transport before it makes a request. Public news and Events remain anonymous and fully usable without a session.
 
-## Staff Event authoring
-
-`/admin/live-ops/dashboard/` lists a chosen project's configuration records. `/admin/live-ops/events/?project=<projectId>&key=<configKey>` shows revision history and prepares new `event_schedule` revisions. An optional `revision=<UUID>` selects a saved revision. These are fixed, client-only shells suitable for the existing static host; staff content is fetched after hydration and never generated into website HTML. The routes remain outside public navigation.
-
-MS-LiveOpsConfig attests administrator access for every request. Its website adapter verifies/renews the established MS-Auth session, sends the pair in `accessToken` and `refreshToken` headers without a browser `Authorization` header, and retries an authorisation denial at most once. Calls omit cookies, disable caching/referrers and reject redirects. Local sign-out, cross-tab session changes and scope changes discard pending results; a delayed verification cannot restore a signed-out or replaced session.
-
-The workspace validates a complete candidate through the service before offering explicit creation confirmation. Preview is advisory and reserves nothing. Saved revisions remain immutable, new UI candidates require a finite UTC end, and early cancellation/archive/rollback is unavailable. Existing metadata-only duplicate conflicts and overlapping published/scheduled windows remain service decisions. Existing opaque Event IDs are retained; legacy non-opaque Event keys and other configuration types are read-only in this Event editor. No ID migration is performed.
-
-The existing `PUBLIC_MS_LIVEOPSCONFIG_BASE_URL` and `PUBLIC_MS_AUTH_BASE_URL` build mappings are reused. See [staff Event setup and release instructions](documentation/staff-events.md) for exact API boundaries, local checks, production prerequisites, smoke checks and rollback limits. Source completion does not configure or deploy the service or website.
-
 ## Account creation and email verification
 
 `/account/register/` submits only email and password after checking the local confirmation. Auth returns generic `202` acceptance without a normal session. `/account/verify-email/` accepts a manually pasted 32-character hexadecimal code in a fixed JSON POST. Codes expire after 24 hours, are single-use and are invalidated by a deliberate replacement. The website never reads a code from a URL, stores one or signs in automatically after verification.
@@ -89,69 +95,21 @@ The website checks that password confirmation matches before the request, but MS
 
 ## Profiles and connections
 
-`/profiles/?name=Display%20Name` looks up the public-safe profile returned by MS-Accounts. It sends no token and never receives an MS-Auth user ID, private social link, relationship state, or staff data. The result is deliberately query-addressable because this static host cannot generate an unbounded route for every future display name.
+Sign in at `/account/`. The legacy profile URL redirects there. Edit the display name, biography, tag, social links, nameplate and optional background and foreground HTTPS URLs. The editor only submits changed image links. Leaving a URL blank omits it as in the deployed client. The preview uses initials and keeps private links off the public view. A saved link never causes a profile image request. Sign out removes this browser's stored pair. Other devices are unaffected.
 
-`/account/profile/` remains a compatibility URL and immediately directs visitors to `/account/`; it is not a separate primary journey. The self-profile editor sends the selected access token as `Authorization: Bearer`, `accessToken`, and sends `refreshToken` alongside it. MS-Accounts retains its established bearer validation and does not persist or forward the browser refresh token. The editor submits only MS-Accounts' editable fields: display name, biography, nameplate, profile-picture layer URLs, tag, and the complete visibility-aware social-link collection.
+`/profiles/` supports public lookup. `/account/connections/` uses UserRelations. Session listing and remote revocation, the staff dashboard, Issue Tracker queue, project administration, player settings, wallet, shop, achievements and claims remain outside this release. The four existing editorial URLs remain available directly. Each service still decides authorisation.
 
-`/account/connections/` is separate because relationships are owned by MS-UserRelations, not profile data. Its requests send the pair in `accessToken` and `refreshToken` headers, without a client `Authorization` header; that service derives the caller through its MS-Auth introspection boundary. The existing relationship API exposes opaque account IDs only. Public profile data intentionally cannot map a display name to such an ID, so friend and block actions require an account ID shared through another agreed product flow. The website does not infer a relationship from a profile or expose a public friends list.
+## Staff Event authoring
 
-These browser routes fail closed as unavailable when their public build value is absent. The Pages workflow now maps the existing canonical organisation variables into `PUBLIC_MS_ACCOUNTS_BASE_URL` and `PUBLIC_MS_USERRELATIONS_BASE_URL`. They are Astro build details, not new organisation variables. Before release, configure each deployed service's exact `CORS_ALLOWED_ORIGINS` for `https://bigfootds.com` through a separately approved operational change. The Accounts workflow's source mapping is prepared in the companion release branch; MS-UserRelations already supports the variable. Keep MS-Auth's exact origin configuration in place as well. All three browser callers omit cookies, use `no-store`, and apply a no-referrer policy.
+`/admin/live-ops/dashboard/` lists a chosen project's configuration records. `/admin/live-ops/events/?project=<projectId>&key=<configKey>` shows revision history and prepares new `event_schedule` revisions. An optional `revision=<UUID>` selects a saved revision. These are fixed, client-only shells suitable for the existing static host; staff content is fetched after hydration and never generated into website HTML. The routes remain outside public navigation.
 
-## Build Your Own
+MS-LiveOpsConfig attests administrator access for every request. Its website adapter verifies/renews the established MS-Auth session, sends the pair in `accessToken` and `refreshToken` headers without a browser `Authorization` header, and retries an authorisation denial at most once. Calls omit cookies, disable caching/referrers and reject redirects. Local sign-out, cross-tab session changes and scope changes discard pending results; a delayed verification cannot restore a signed-out or replaced session.
 
-This project is based on the "Astro Starter Kit: Blog" project template. Make your own with this command in your NodeJS-ready terminal:
+The workspace validates a complete candidate through the service before offering explicit creation confirmation. Preview is advisory and reserves nothing. Saved revisions remain immutable, new UI candidates require a finite UTC end, and early cancellation/archive/rollback is unavailable. Existing metadata-only duplicate conflicts and overlapping published/scheduled windows remain service decisions. Existing opaque Event IDs are retained; legacy non-opaque Event keys and other configuration types are read-only in this Event editor. No ID migration is performed.
 
-```sh
-npm create astro@latest -- --template blog
-```
+The existing `PUBLIC_MS_LIVEOPSCONFIG_BASE_URL` and `PUBLIC_MS_AUTH_BASE_URL` build mappings are reused. See [staff Event setup and release instructions](documentation/staff-events.md) for exact API boundaries, local checks, production prerequisites, smoke checks and rollback limits. Source completion does not configure or deploy the service or website.
 
-## Local development requirements
-
-The current Astro 7 toolchain requires Node.js 22.12 or newer and npm 9.6.5 or newer. The deployment workflow uses the current Node LTS release, so use a matching or newer local runtime before installing dependencies.
-
-Start from the lockfile with `npm ci`. Then run `npm test` for the Node and component suites. `npm run build` needs the documented non-secret public service origins because it refreshes the News and Event snapshots before generating static pages.
-
-Features:
-
-- ✅ Minimal styling (make it your own!)
-- ✅ 100/100 Lighthouse performance
-- ✅ SEO-friendly with canonical URLs and OpenGraph data
-- ✅ Sitemap support
-- ✅ RSS Feed support
-- ✅ Markdown & MDX support
-
-This project does have a few other things added to it beyond the basic blog template, but you can compare the differences yourself as part of your education. Things like `package.json` and any config files will be very worthwhile to dig into! 😉
-
-## Public news publishing
-
-MS-News remains the editorial source of truth. This website turns its public, locale-selected list response into an ignored build-time snapshot, then uses that snapshot to generate static `/news/` pages. The public News experience has no browser credentials. The separate staff News composer below makes direct, attested browser requests and never has a service token.
-
-Set the non-secret GitHub organisation or repository variable `MS_NEWS_BASE_URL` to the bare public MS-News HTTP(S) origin. Do not include a path, query, fragment, or credentials. The Pages workflow uses that one canonical value for both the server-side snapshot sync and Astro's `PUBLIC_MS_NEWS_BASE_URL` staff-composer build value. It is not a second GitHub variable. For local work, set the same environment variable before running:
-
-```powershell
-npm run news:sync
-npm run build
-```
-
-`npm run build` runs the sync first and fails with an actionable message when the variable is missing. The sync requests only `GET /api/v1/news` with `locale=en-AU` and a page size of 50, follows opaque cursors, validates the public DTO, and atomically replaces `src/generated/public-news.json`. That ignored file is not canonical content. A post that was unpublished or expired in MS-News is removed only after the next successful refresh and deployment. A static site cannot revoke an already deployed page immediately.
-
-The build request is server-to-server, so MS-News does not need a browser CORS origin for this particular path. Keep `CORS_ALLOWED_ORIGINS` limited to actual browser callers. If a later approved feature adds browser API calls, add the exact website origin to that service's deployment configuration at that time.
-
-### Rich articles and media
-
-The snapshot accepts either a legacy plain-text body or MS-News’ bounded `tiptap-json-v1` document format. The website validates that document independently before rendering it: it permits only the documented headings, paragraphs, lists, quotes, horizontal rules, text marks, verified image references, image galleries, and YouTube video IDs. It does not interpret article HTML, arbitrary image URLs, base64 data, or arbitrary embeds.
-
-Images resolve through MS-News’ public `/api/v1/news/media/{assetId}` delivery route, never a bucket URL stored in a document. The service checks that the opaque asset is still referenced by a currently visible post before creating a short-lived Cloud Storage redirect. A single image remains an ordinary link; galleries work without JavaScript as image links and then enhance into a keyboard-accessible lightbox with thumbnails, zoom, and fullscreen controls. YouTube embeds use the privacy-enhanced `youtube-nocookie.com` host and a validated video ID.
-
-The staff editor preserves empty paragraphs, including a trailing blank line, when saving a rich article. It encodes each as a paragraph containing a space, which the existing MS-News document contract accepts. Each translation still needs readable text or an image with alt text; a completely blank article cannot be saved.
-
-The three historical articles were recreated in MS-News with their original dates after the December 2026 database cutover. Their old dated slugs and previous News ID URLs generate small HTML redirect pages with a canonical link and a visible fallback link to the recreated records. GitHub Pages serves static files, so these are immediate meta-refresh redirects, not claimed HTTP 301 responses. A redirect is generated only while its target exists in the validated public snapshot; an old ID that is itself public remains a canonical article rather than becoming an alias. The next build removes the aliases when their target is unpublished. RSS uses the same MS-News snapshot and canonical article URLs. The old blog collection and three editable Markdown/MDX copies have been removed; their history remains in Git. Staff author new content through the authenticated MS-News editor.
-
-`npm test` includes a deterministic component journey through registration, email-code verification, sign-in, profile creation/editing, renewal, local sign-out and password recovery. It uses contract fixtures rather than production credentials, mail or user records. Existing staff News tests cover denied access, editor documents and safe media previews. A controlled real-email account journey and credentialed staff publish/upload verification remain release checks that require separate approval.
-
-`npm run test:build` runs the full build pipeline against a loopback-only fixture server. It checks all three generated redirects and canonical article targets, the canonical RSS links and escaping, client-only onboarding shells, and that the build calls only the two public fixture APIs. It replaces ignored snapshots and `dist` with fixture output. Use the normal configured `npm run build` for release output; fixture output is for local verification only.
-
-### Staff News administration
+## Staff News administration
 
 `/admin/news/` is the staff list and `/admin/news/editor/` is the WYSIWYG composer. They are deliberately not linked in the public header or News pages. Both routes are static shells, so they are not the authorisation boundary. The shell immediately verifies the token pair in browser storage with MS-Auth, then MS-News asks MS-Auth to attest the human bearer token for every list, read, edit, publication, and media request. A visitor without a current staff session receives no draft content, metadata, upload intent, or media capability.
 
@@ -165,7 +123,7 @@ The [Fetch Standard](https://fetch.spec.whatwg.org/) defines redirect-tainted or
 
 An image upload has three steps: the staff browser requests one MS-News upload intent, posts the image form directly to the private bucket, then asks MS-News to inspect and finalise it. Only a JPEG, PNG, or WebP image up to 10 MiB can reach that flow. After verification, the browser tries to fetch the attested staff preview route and retains its returned blob URL in memory. That preview is an editor convenience, not part of the media contract: if it cannot load, the verified opaque asset can still be inserted into the article or added to a gallery. The public website uses the separate visibility-gated MS-News media route after a post is published.
 
-For a one-off migration of an existing article, the staff editor also has a separate **Legacy article migration** control. It accepts an original past calendar date, sends that date as 12:00 UTC through the existing staff scheduling contract, and publishes the article immediately. This keeps the historical date stable in the static site's UTC build output. It is not a replacement for normal `Publish now` or future scheduling.
+For a one-off migration of an existing article, the staff editor also has a separate **Legacy article migration** control. It accepts an original past calendar date, sends that date as 12:00 UTC through the existing staff scheduling contract, and publishes the article immediately. The browser uses the publication timestamp from News. It is not a replacement for normal `Publish now` or future scheduling.
 
 Before enabling browser media uploads in a deployed environment, configure the following operational pieces:
 
@@ -176,45 +134,3 @@ Before enabling browser media uploads in a deployed environment, configure the f
 5. Add a lifecycle rule for unverified staging objects and verify that anonymous bucket listing and reads fail. Then test an attested staff upload, a draft preview, a published image, and an unpublished image separately.
 
 The public News build is still server-to-server and does not need browser CORS. The staff composer does, so keep the two paths distinct when diagnosing a deployment.
-
-### Search and filters
-
-The static news page offers literal, case-insensitive browser search across the published title and summary, plus project, category, and tag filters. Article bodies are intentionally excluded from the discovery payload and remain only on individual static article pages. MS-News can still search public title, summary, and body through its server-side `q` contract for a later approved dynamic consumer.
-
-The browser index fails the build before it exceeds 2,000 posts or 4,000,000 JSON characters. Each indexed item permits a 24-character ID, 100-character project and category, 30-character publication timestamp, up to 50 tags of 100 characters, a 300-character title, and a 2,000-character summary. These limits keep a full news archive from becoming one large browser response.
-
-State is shareable as URL parameters:
-
-```text
-/news/?q=release&project=playergamedata&category=announcement&tag=settings
-```
-
-The page does not interpret searches as regular expressions or send them to a service. JavaScript applies filters to the already-public build snapshot; without JavaScript, the page still lists the published posts and explains that filtering needs it.
-
-### Deployment refreshes
-
-The Pages workflow runs after a push to `main`, on a manual workflow dispatch, every hour, and after the `news-publication-refresh` repository-dispatch event. The workflow intentionally ignores dispatch payload fields. One shared concurrency group cancels an older refresh when a newer one arrives, so a delayed scheduled build cannot deploy an older snapshot after a newer push or dispatch. The hourly run remains the safety net for scheduled publish and expiry changes while a separate credential decision is needed before MS-News can send a dispatch event. It also refreshes the independently sourced public Event snapshot described below.
-
-Run the deterministic behaviour tests with `npm test`. `npm run astro -- check` runs Astro diagnostics, and `npm run build` performs the sync and static build.
-
-## Public events
-
-LiveOps is an internal staff term, not player-facing website language. The `/events/` page asks MS-LiveOpsConfig for an opt-in list of currently active public events. It never receives generic configuration payloads, configuration keys, revision IDs, content hashes, staff identities, reward schedules, shop rotations, content sets, or browser credentials.
-
-Set the non-secret GitHub organisation or repository variable `MS_LIVEOPSCONFIG_BASE_URL` to the bare public MS-LiveOpsConfig HTTP(S) origin. The Pages workflow supplies that one canonical variable to two build contexts: `MS_LIVEOPSCONFIG_BASE_URL` for the server-side snapshot sync and `PUBLIC_MS_LIVEOPSCONFIG_BASE_URL` for anonymous browser availability checks. The latter is an Astro implementation detail, not a second GitHub variable. For local work, set both variables to a bare `http://localhost:<port>` or `http://127.0.0.1:<port>` origin before building.
-
-The event list stays live in the browser because an active window can start or finish at any UTC instant. Visitors can share a literal title-and-summary search plus project and tag filters in the page URL:
-
-```text
-/events/?q=spring&project=thebestestbeehive&tag=event
-```
-
-The page sends only anonymous, `no-store` requests with cookies omitted and no referrer. Add `https://bigfootds.com` to the deployed MS-LiveOpsConfig `CORS_ALLOWED_ORIGINS` value when releasing the matching events endpoint. CORS is required for this browser feature, unlike the server-to-server news build. The service remains responsible for returning only bounded, explicitly approved event presentation metadata. Staff-only LiveOps editing belongs to a future authenticated administration surface, never this player route.
-
-### Event detail pages
-
-`/events/{eventId}/` is a player-facing, read-only page generated from the same bounded anonymous Events catalogue. The identifier is an opaque `evt_` value supplied by staff; it does not expose a configuration key, revision ID, content hash, reward data, or staff information. Staff retain that identifier when they create a later immutable revision of the same event, so public links keep working when copy or dates change.
-
-`npm run events:sync` calls only `GET /api/v1/events` with a page size of 50, follows its opaque cursors, rejects unexpected fields and malformed data, and atomically replaces the ignored `src/generated/public-events.json` snapshot. `npm run build` runs both the news and Event syncs first. The static host therefore creates pages for Events active at the latest successful build; a new, changed, or expired event can lag the public API until the next successful hourly deployment. This is a deliberate static-host constraint, not a cache policy.
-
-Each deployed detail page anonymously re-checks `GET /api/v1/events/{eventId}` with `no-store`, omitted cookies, and no referrer. If the service reports `404`, the page hides the previously generated copy and tells the visitor the event is no longer available. If the service cannot be reached, it clearly labels the snapshot's current availability as unconfirmed. It never loads a configuration payload or an admin resource in the browser.

@@ -4,15 +4,16 @@
   "version": "0.0.1",
   "scripts": {
     "dev": "astro dev",
-    "events:sync": "node scripts/sync-events.mjs",
-    "news:sync": "node scripts/sync-news.mjs",
-    "prebuild": "npm run news:sync && npm run events:sync",
     "build": "astro build",
     "test": "node --test && npm run test:components",
+    "test:content-stack": "node scripts/rehearse-content.mjs",
+    "check:content": "node scripts/content-readiness.mjs",
     "test:build": "node scripts/verify-account-news-build.mjs",
+    "test:language-layout": "node scripts/verify-language-layout.mjs",
     "test:staff-events-contract": "node scripts/verify-staff-events-contract.mjs",
     "test:components": "vitest run",
     "preview": "astro preview",
+    "preview:local": "node scripts/verify-account-news-build.mjs --preview",
     "astro": "astro"
   },
   "repository": {
@@ -27,8 +28,9 @@
     "@astrojs/check": "^0.9.10",
     "@astrojs/mdx": "^8.0.1",
     "@astrojs/react": "^6.0.5",
-    "@astrojs/rss": "^4.0.19",
     "@astrojs/sitemap": "^3.7.4",
+    "@bigfootds/bigfoot-fetcher": "0.4.0",
+    "@fontsource-variable/roboto": "^5.3.1",
     "@iconify-json/simple-icons": "^1.2.16",
     "@tiptap/core": "^3.31.3",
     "@tiptap/extension-link": "^3.31.3",
@@ -36,7 +38,7 @@
     "@tiptap/starter-kit": "^3.31.3",
     "@types/react": "^19.0.1",
     "@types/react-dom": "^19.0.2",
-    "astro": "^7.3.2",
+    "astro": "^7.4.7",
     "astro-icon": "^1.2.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
@@ -46,6 +48,13 @@
   "devDependencies": {
     "@testing-library/react": "^16.3.0",
     "jsdom": "^26.1.0",
-    "vitest": "^4.1.11"
+    "playwright-core": "1.61.0",
+    "vitest": "^4.1.11",
+    "yaml": "^2.9.1"
+  },
+  "overrides": {
+    "svgo": {
+      "css-what": "8.1.0"
+    }
   }
 }

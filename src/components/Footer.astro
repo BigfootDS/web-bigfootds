@@ -1,32 +1,17 @@
 ---
-import SocialLinks from "./SocialLinks.astro";
-
-const today = new Date();
+import DiscoveryPreferences from './DiscoveryPreferences.astro';
 ---
-
-<footer>
-	&copy; {today.getFullYear()} BigfootDS PTY LTD, ABN 65 665 377 015. All rights reserved.
-	<SocialLinks />
-	<a href="/contact">Contact us</a>
+<footer class="site-footer">
+	<small>© {new Date().getFullYear()} BigfootDS PTY LTD<br />ABN 65 665 377 015</small>
+	<DiscoveryPreferences />
+	<nav aria-label="Footer" data-interface-label="nav.footer">
+		<a href="/contact/" data-interface-key="nav.contact">Contact</a>
+		<a href="/sitemap/" data-interface-key="nav.sitemap">Sitemap</a>
+		<a href="/policies/" data-interface-key="policy.heading">Policies</a>
+		<a href="https://support.bigfootds.com/" referrerpolicy="no-referrer" data-interface-key="nav.support">Get support ↗</a>
+	</nav>
 </footer>
-<style>
-	footer {
-		padding: 2em 1em 6em 1em;
-		background: linear-gradient(var(--gray-gradient)) no-repeat;
-		color: rgb(var(--gray));
-		text-align: center;
-	}
-	.social-links {
-		display: flex;
-		justify-content: center;
-		gap: 1em;
-		margin-top: 1em;
-	}
-	.social-links a {
-		text-decoration: none;
-		color: rgb(var(--gray));
-	}
-	.social-links a:hover {
-		color: rgb(var(--gray-dark));
-	}
-</style>
+<script>
+	import { translateInterface } from '../lib/interface-text.mjs';
+	translateInterface(document.querySelector('.site-footer'));
+</script>

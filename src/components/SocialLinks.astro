@@ -5,8 +5,8 @@ import { Icon } from 'astro-icon/components'
 
 <div class="social-links">
 
-	<a href="https://www.linkedin.com/company/bigfootds" target="_blank">
-		<span class="sr-only">Follow BigfootDS on LinkedIn</span>
+	<a href="https://www.linkedin.com/company/bigfootds" target="_blank" rel="noopener noreferrer">
+		<span class="sr-only" data-interface-key="contact.follow" data-network="LinkedIn">Follow BigfootDS on LinkedIn</span>
 		<Icon 
 			name="simple-icons:linkedin" 
 			title="BigfootDS on LinkedIn" 
@@ -15,8 +15,8 @@ import { Icon } from 'astro-icon/components'
 		/>
 	</a>
 			
-	<a href="https://github.com/BigfootDS" target="_blank">
-		<span class="sr-only">Follow BigfootDS on GitHub</span>
+	<a href="https://github.com/BigfootDS" target="_blank" rel="noopener noreferrer">
+		<span class="sr-only" data-interface-key="contact.follow" data-network="GitHub">Follow BigfootDS on GitHub</span>
 		<Icon 
 			name="simple-icons:github" 
 			title="BigfootDS on Github" 
@@ -25,8 +25,8 @@ import { Icon } from 'astro-icon/components'
 		/>
 	</a>
 
-	<a href="https://bsky.app/profile/bigfootds.com" target="_blank">
-		<span class="sr-only">Follow BigfootDS on Bluesky</span>
+	<a href="https://bsky.app/profile/bigfootds.com" target="_blank" rel="noopener noreferrer">
+		<span class="sr-only" data-interface-key="contact.follow" data-network="Bluesky">Follow BigfootDS on Bluesky</span>
 		<Icon 
 			name="simple-icons:bluesky" 
 			title="BigfootDS on Bluesky" 
@@ -35,8 +35,8 @@ import { Icon } from 'astro-icon/components'
 		/>
 	</a>
 
-	<a href="https://www.youtube.com/channel/UC5dK-u9Ar91WPphpur_MYMA" target="_blank">
-		<span class="sr-only">Follow BigfootDS on YouTube</span>
+	<a href="https://www.youtube.com/channel/UC5dK-u9Ar91WPphpur_MYMA" target="_blank" rel="noopener noreferrer">
+		<span class="sr-only" data-interface-key="contact.follow" data-network="YouTube">Follow BigfootDS on YouTube</span>
 		<Icon 
 			name="simple-icons:youtube" 
 			title="BigfootDS on YouTube" 
@@ -45,8 +45,8 @@ import { Icon } from 'astro-icon/components'
 		/>
 	</a>
 
-	<a href="https://www.facebook.com/BigfootDS" target="_blank">
-		<span class="sr-only">Follow BigfootDS on Facebook</span>
+	<a href="https://www.facebook.com/BigfootDS" target="_blank" rel="noopener noreferrer">
+		<span class="sr-only" data-interface-key="contact.follow" data-network="Facebook">Follow BigfootDS on Facebook</span>
 		<Icon 
 			name="simple-icons:facebook" 
 			title="BigfootDS on Facebook" 
@@ -55,8 +55,8 @@ import { Icon } from 'astro-icon/components'
 		/>
 	</a>
 
-	<a href="https://www.instagram.com/bigfootds/" target="_blank">
-		<span class="sr-only">Follow BigfootDS on Instagram</span>
+	<a href="https://www.instagram.com/bigfootds/" target="_blank" rel="noopener noreferrer">
+		<span class="sr-only" data-interface-key="contact.follow" data-network="Instagram">Follow BigfootDS on Instagram</span>
 		<Icon 
 			name="simple-icons:instagram" 
 			title="BigfootDS on Instagram" 
@@ -65,8 +65,8 @@ import { Icon } from 'astro-icon/components'
 		/>
 	</a>
 
-	<a href="https://store.steampowered.com/developer/bigfootds" target="_blank">
-		<span class="sr-only">Follow BigfootDS on Steam</span>
+	<a href="https://store.steampowered.com/developer/bigfootds" target="_blank" rel="noopener noreferrer">
+		<span class="sr-only" data-interface-key="contact.follow" data-network="Steam">Follow BigfootDS on Steam</span>
 		<Icon 
 			name="simple-icons:steam" 
 			title="BigfootDS on Steam" 
@@ -78,36 +78,8 @@ import { Icon } from 'astro-icon/components'
 
 
 </div>
-
 <style>
-
-	
-
-	
-
-	.social-links {
-		display: flex;
-		justify-content: center;
-		gap: 1em;
-		margin-top: 1em;
-	}
-	.social-links a {
-		text-decoration: none;
-		color: rgb(var(--gray));
-	}
-	.social-links a:hover {
-		color: rgb(var(--gray-dark));
-	}
-
-	@media (max-width: 720px) {
-		header {
-			nav {
-				.social-links {
-					display: none;
-				}
-			}
-			
-		}
-		
-	}
+	.social-links { display: flex; gap: .8rem; flex-wrap: wrap; }
+	a { display: grid; place-items: center; width: 3.5rem; height: 3.5rem; border-radius: .65rem; background: var(--theme-900); color: white; }
+	a:hover { background: var(--theme-500); }
 </style>

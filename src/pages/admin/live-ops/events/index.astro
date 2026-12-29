@@ -4,8 +4,13 @@ import StaffEventsWorkspace from '../../../../components/StaffEventsWorkspace.js
 ---
 <!doctype html>
 <html lang="en-AU">
-  <head><BaseHead title="Staff Event authoring" description="Staff-only validation and new immutable Event revision authoring." /></head>
-  <body><main>
+  <head>
+    <meta name="robots" content="noindex,nofollow" />
+    <meta name="referrer" content="no-referrer" />
+    <BaseHead title="Staff Event authoring" description="Staff-only validation and new immutable Event revision authoring." /></head>
+  <body>
+    <header class="editor-links"><a href="/">BigfootDS</a><a href="/account/">Account</a></header>
+    <main class="editor-page">
     <StaffEventsWorkspace client:only="react" view="editor" apiBaseUrl={import.meta.env.PUBLIC_MS_LIVEOPSCONFIG_BASE_URL} authBaseUrl={import.meta.env.PUBLIC_MS_AUTH_BASE_URL} />
     <noscript>JavaScript and an authorised administrator session are required for Event authoring. No staff data is included in this page.</noscript>
   </main></body>

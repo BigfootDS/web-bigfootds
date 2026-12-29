@@ -6,11 +6,15 @@ import StaffNewsDashboard from '../../../components/StaffNewsDashboard.jsx';
 <!doctype html>
 <html lang="en">
 	<head>
-		<BaseHead title="News administration" description="Staff-only BigfootDS News administration." />
+    <meta name="robots" content="noindex,nofollow" />
+    <meta name="referrer" content="no-referrer" />
+    <BaseHead title="News administration" description="Staff-only BigfootDS News administration." />
 	</head>
 	<body>
-		<main>
-			<StaffNewsDashboard client:load apiBaseUrl={import.meta.env.PUBLIC_MS_NEWS_BASE_URL} authBaseUrl={import.meta.env.PUBLIC_MS_AUTH_BASE_URL} />
+    <header class="editor-links"><a href="/">BigfootDS</a><a href="/account/">Account</a></header>
+    <main class="editor-page">
+			<StaffNewsDashboard client:only="react" apiBaseUrl={import.meta.env.PUBLIC_MS_NEWS_BASE_URL} authBaseUrl={import.meta.env.PUBLIC_MS_AUTH_BASE_URL} />
+      <noscript>Enable JavaScript and sign in to use these tools.</noscript>
 		</main>
 	</body>
 </html>

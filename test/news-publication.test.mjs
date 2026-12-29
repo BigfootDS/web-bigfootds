@@ -1,15 +1,13 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import test from 'node:test';
 
 import {
   DEFAULT_NEWS_LOCALE,
   fetchPublicNews,
   readNewsApiBaseUrl,
-  writePublicNewsSnapshot
-} from '../scripts/news-publication.mjs';
+  readNewsArticle,
+  readNewsListing
+} from '../src/lib/public-news.mjs';
 
 const firstId = 'aaaaaaaaaaaaaaaaaaaaaaaa';
 const secondId = 'bbbbbbbbbbbbbbbbbbbbbbbb';
@@ -59,7 +57,7 @@ test('requires a bare public MS-News HTTP(S) origin', () => {
 
 test('pages, validates, and sorts public locale-selected news deterministically', async () => {
   const requests = [];
-  const snapshot = await fetchPublicNews({
+  const listing = await fetchPublicNews({
     apiBaseUrl: 'https://news.example.test',
     fetchImpl: async (url) => {
       requests.push(url.toString());
@@ -76,14 +74,13 @@ test('pages, validates, and sorts public locale-selected news deterministically'
     'https://news.example.test/api/v1/news?locale=en-AU&limit=50',
     'https://news.example.test/api/v1/news?locale=en-AU&limit=50&cursor=next-page'
   ]);
-  assert.deepEqual(snapshot.posts.map((post) => post.id), [secondId, firstId]);
-  assert.equal(snapshot.locale, DEFAULT_NEWS_LOCALE);
-  assert.equal(snapshot.mediaDeliveryBaseUrl, 'https://news.example.test/api/v1/news/media/');
-  assert.equal(snapshot.version, 2);
+  assert.deepEqual(listing.posts.map((post) => post.id), [secondId, firstId]);
+  assert.equal(listing.locale, DEFAULT_NEWS_LOCALE);
+  assert.equal(listing.mediaDeliveryBaseUrl, 'https://news.example.test/api/v1/news/media/');
 });
 
-test('derives a rich post snapshot body only from the validated document', async () => {
-  const snapshot = await fetchPublicNews({
+test('derives a rich post listing body only from the validated document', async () => {
+  const listing = await fetchPublicNews({
     apiBaseUrl: 'https://news.example.test',
     fetchImpl: async () => new Response(JSON.stringify(page([
       publicPost(firstId, {
@@ -108,8 +105,8 @@ test('derives a rich post snapshot body only from the validated document', async
     ])), { status: 200 })
   });
 
-  assert.equal(snapshot.posts[0].content.body, 'Safe static announcement A verified release screenshot');
-  assert.equal(snapshot.posts[0].content.document?.format, 'tiptap-json-v1');
+  assert.equal(listing.posts[0].content.body, 'Safe static announcement A verified release screenshot');
+  assert.equal(listing.posts[0].content.document?.format, 'tiptap-json-v1');
 });
 
 test('fails rather than publishing malformed, duplicated, or looping public data', async () => {
@@ -149,24 +146,60 @@ test('fails rather than publishing malformed, duplicated, or looping public data
   );
 });
 
-test('replaces the snapshot so stale generated posts are not retained', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'bigfootds-news-'));
-  const outputPath = join(directory, 'public-news.json');
-  const firstSnapshot = {
-    locale: DEFAULT_NEWS_LOCALE,
-    mediaDeliveryBaseUrl: 'https://news.example.test/api/v1/news/media/',
-    posts: [publicPost(firstId)],
-    version: 2
-  };
-  const emptySnapshot = {
-    locale: DEFAULT_NEWS_LOCALE,
-    mediaDeliveryBaseUrl: 'https://news.example.test/api/v1/news/media/',
-    posts: [],
-    version: 2
-  };
+const apiBaseUrl = 'https://news.example.test';
 
-  await writePublicNewsSnapshot(outputPath, firstSnapshot);
-  await writePublicNewsSnapshot(outputPath, emptySnapshot);
+test('a visit reads the chosen language, falls back per item and sends only public Fetcher metadata', async () => {
+  const preferences = { locale: 'fr', region: 'CA' };
+  const requests = [];
+  const fetchImpl = async (url, init) => {
+    const locale = url.searchParams.get('locale');
+    assert.equal(init.credentials, 'omit');
+    assert.equal(init.redirect, 'error');
+    assert.equal(init.cache, 'no-store');
+    assert.equal(init.referrerPolicy, 'no-referrer');
+    assert.deepEqual(init.headers, { accept: 'application/json', contentLanguage: locale, discoveryRegion: 'CA' });
+    requests.push(locale);
+    const translated = publicPost(firstId, {content: {locale}});
+    return Response.json(page(locale === 'fr' ? [translated] : [translated, publicPost(secondId)]));
+  };
+  const list = await readNewsListing({apiBaseUrl, preferences, fetchImpl});
+  assert.deepEqual(requests, ['fr', 'en-AU']);
+  assert.deepEqual(list.posts.map(post => post.content.locale), ['en-AU', 'fr']);
+  assert.throws(() => readNewsApiBaseUrl('http://news.example.test'));
+});
 
-  assert.deepEqual(JSON.parse(await readFile(outputPath, 'utf8')), emptySnapshot);
+test('detail rejects mismatched data, retries only missing translations and observes withdrawal', async () => {
+  const options = {apiBaseUrl, id:firstId, locale:'fr'};
+  let calls = 0;
+  const missing = () => new Response(null, {status:404});
+  const result = await readNewsArticle({...options, fetchImpl:async (url, init) => {
+    calls++;
+    assert.equal(url.pathname, '/api/v1/news/' + firstId);
+    assert.equal(init.headers.discoveryRegion, undefined);
+    return calls === 1 ? missing() : Response.json({result:publicPost(firstId)});
+  }});
+  assert.equal(result.post.content.locale, 'en-AU');
+  assert.equal(await readNewsArticle({...options,fetchImpl:async () => missing()}), null);
+  await assert.rejects(readNewsArticle({...options,locale:'en-AU',fetchImpl:async () => Response.json({result:publicPost(secondId)})}));
+  await assert.rejects(readNewsArticle({...options, fetchImpl:async () => {calls++;return new Response(null, {status:503});}}));
+  assert.equal(calls, 3);
+  assert.equal(await readNewsArticle({...options,id:'../staff',fetchImpl:assert.fail}),null);
+});
+
+test('listing and detail use each parent language before Australian English', async () => {
+  for (const [locale, parent] of [['zh-Hant-TW','zh-Hant'], ['en-NZ','en']]) {
+    const requests = [];
+    const fetchImpl = async url => {
+      const requested = url.searchParams.get('locale');
+      const result = publicPost(firstId, { content: { locale:requested } });
+      if (url.pathname === '/api/v1/news') return Response.json(page(requested === locale ? [] : [result]));
+      requests.push(requested);
+      return requested === parent ? Response.json({result}) : new Response(null, {status:404});
+    };
+    const list = await readNewsListing({apiBaseUrl, preferences:{locale}, fetchImpl});
+    assert.equal(list.posts[0].content.locale, parent);
+    const article = await readNewsArticle({apiBaseUrl,id:firstId,locale,fetchImpl});
+    assert.equal(article.post.content.locale, parent);
+    assert.deepEqual(requests,[locale,parent]);
+  }
 });

@@ -6,14 +6,18 @@ import RelationshipPanel from '../../../components/RelationshipPanel.jsx';
 ---
 
 <!doctype html>
-<html lang="en">
+<html lang="en-AU">
 	<head>
-		<BaseHead title="Connections" description="Manage your BigfootDS friendships and blocks." />
+		<BaseHead title="Friends" titleKey="profile.friends" description="Manage your BigfootDS friendships and blocks." />
+		<meta name="referrer" content="no-referrer" />
+		<meta name="robots" content="noindex,nofollow" />
 	</head>
 	<body>
 		<Header />
-		<main>
-			<RelationshipPanel client:load apiBaseUrl={import.meta.env.PUBLIC_MS_USERRELATIONS_BASE_URL} authBaseUrl={import.meta.env.PUBLIC_MS_AUTH_BASE_URL} />
+		<main class="public account-page">
+			<RelationshipPanel client:only="react" accountsBaseUrl={import.meta.env.PUBLIC_MS_ACCOUNTS_BASE_URL}
+				apiBaseUrl={import.meta.env.PUBLIC_MS_USERRELATIONS_BASE_URL} authBaseUrl={import.meta.env.PUBLIC_MS_AUTH_BASE_URL} />
+			<noscript>Enable JavaScript to manage your friends.</noscript>
 		</main>
 		<Footer />
 	</body>

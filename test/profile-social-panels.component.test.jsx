@@ -30,12 +30,15 @@ test('retries a rejected profile save once after renewal and keeps the editable 
   render(<AccountProfilePanel apiBaseUrl={accountsBaseUrl} authBaseUrl={authBaseUrl} />);
   await screen.findByRole('heading', { name: 'Your profile' });
 
+  fireEvent.click(screen.getByRole('button', { name: 'Edit profile' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Review changes' }));
   fireEvent.click(screen.getByRole('button', { name: 'Save profile' }));
 
   await screen.findByText('That display name or profile data is already in use. Change it and try again.');
   expect(patchCount).toBe(2);
   expect(verificationCount).toBe(3);
-  expect(screen.getByRole('heading', { name: 'Your profile' })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'Preview your profile' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Edit profile' }));
   expect(screen.getByDisplayValue('Alex')).toBeTruthy();
 
   const patchCalls = calls.filter(({ init, url }) => url.origin === accountsBaseUrl && init.method === 'PATCH');
@@ -60,6 +63,7 @@ test('renews and retries one rejected relationship read without forwarding a bea
       summaryCount += 1;
       return summaryCount === 1 ? new Response(null, { status: 401 }) : json(relationshipSummary);
     }
+    if (url.pathname.endsWith('/friend-code')) return json({}, 404);
     return json({ hasMore: false, items: [], nextCursor: null });
   }));
 
@@ -69,7 +73,7 @@ test('renews and retries one rejected relationship read without forwarding a bea
   await waitFor(() => expect(summaryCount).toBe(2));
   expect(verificationCount).toBe(2);
   const relationshipCalls = calls.filter(({ url }) => url.origin === userRelationsBaseUrl);
-  expect(relationshipCalls).toHaveLength(6);
+  expect(relationshipCalls).toHaveLength(7);
   for (const { init } of relationshipCalls) {
     expect(init.headers.get('Authorization')).toBeNull();
     expect(init.headers.get('refreshToken')).toBe('refresh.current');
@@ -89,14 +93,15 @@ test('refreshes profile controls after sign-in on the combined account screen', 
   }));
 
   render(<AccountHub accountsBaseUrl={accountsBaseUrl} authBaseUrl={authBaseUrl} />);
-  expect(await screen.findByRole('heading', { name: 'Your account' })).toBeTruthy();
-  expect(await screen.findByText('Sign in to create or edit your profile.')).toBeTruthy();
+  expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeTruthy();
+  expect(screen.queryByText('Alex')).toBeNull();
 
   fireEvent.change(screen.getByLabelText('Email address'), { target: { value: 'player@example.com' } });
   fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'not-a-real-password' } });
   fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
 
-  expect(await screen.findByRole('heading', { name: 'Your profile', level: 2 })).toBeTruthy();
+  expect(await screen.findByRole('heading', { name: 'Your profile' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Edit profile' }));
   expect(screen.getByDisplayValue('Alex')).toBeTruthy();
 });
 
@@ -114,13 +119,15 @@ test('does not restore a deferred profile response after local sign-out', async 
   }));
 
   render(<AccountHub accountsBaseUrl={accountsBaseUrl} authBaseUrl={authBaseUrl} />);
-  expect(await screen.findByRole('heading', { name: 'Account session' })).toBeTruthy();
+  expect(await screen.findByRole('button', { name: 'Sign out' })).toBeTruthy();
   await waitFor(() => expect(fetch).toHaveBeenCalledWith(expect.any(URL), expect.objectContaining({ method: 'GET' })));
 
-  fireEvent.click(screen.getByRole('button', { name: 'Sign out on this browser' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Sign out on this device' }));
   resolveProfileResponse(json(editableProfile));
+  await screen.findByRole("heading", { name: "Sign in" });
 
-  expect(await screen.findByText('Sign in to create or edit your profile.')).toBeTruthy();
+  expect(screen.queryByText('Alex')).toBeNull();
   expect(screen.queryByRole('heading', { name: 'Your profile' })).toBeNull();
   expect(screen.queryByDisplayValue('Alex')).toBeNull();
 });
@@ -161,4 +168,36 @@ test.each([
   expect(window.localStorage.getItem(BROWSER_AUTH_SESSION_STORAGE_KEY)).toBeNull();
   expect(document.body.textContent).not.toContain('private account detail');
   expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+test.each([
+  ['friend', 'friend-requests'],
+  ['block', 'blocks']
+])('keeps the existing account ID %s action and refreshes the lists', async (action, path) => {
+  writeSession({ accessToken: 'access.current', refreshToken: 'refresh.current' });
+  const commands = [];
+  let summaries = 0;
+  vi.stubGlobal('fetch', vi.fn(async (input, init) => {
+    const url = new URL(input);
+    if (url.origin === authBaseUrl) return json({ accessToken: 'access.verified' });
+    if (init.method === 'POST') {
+      commands.push([url.pathname, JSON.parse(init.body)]);
+      return json({ changed: true });
+    }
+    if (url.pathname.endsWith('/summary')) {
+      summaries++;
+      return json(relationshipSummary);
+    }
+    if (url.pathname.endsWith('/friend-code')) return json({}, 404);
+    return json({ hasMore: false, items: [], nextCursor: null });
+  }));
+
+  render(<RelationshipPanel apiBaseUrl={userRelationsBaseUrl} authBaseUrl={authBaseUrl} />);
+  await screen.findByText('Your connection lists are up to date.');
+  fireEvent.click(screen.getByText('Use an account ID'));
+  fireEvent.change(screen.getByLabelText('Account ID'), { target: { value: ' player-2 ' } });
+  fireEvent.change(screen.getByLabelText('Action'), { target: { value: action } });
+  fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+  await waitFor(() => expect(summaries).toBe(2));
+  expect(commands).toEqual([['/api/v1/relationships/' + path, { targetAuthUserId: 'player-2' }]]);
 });

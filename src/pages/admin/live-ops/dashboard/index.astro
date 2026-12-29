@@ -4,8 +4,13 @@ import StaffEventsWorkspace from '../../../../components/StaffEventsWorkspace.js
 ---
 <!doctype html>
 <html lang="en-AU">
-  <head><BaseHead title="Staff LiveOps Events" description="Staff-only Event catalogue and immutable revision history." /></head>
-  <body><main>
+  <head>
+    <meta name="robots" content="noindex,nofollow" />
+    <meta name="referrer" content="no-referrer" />
+    <BaseHead title="Staff LiveOps Events" description="Staff-only Event catalogue and immutable revision history." /></head>
+  <body>
+    <header class="editor-links"><a href="/">BigfootDS</a><a href="/account/">Account</a></header>
+    <main class="editor-page">
     <StaffEventsWorkspace client:only="react" view="dashboard" apiBaseUrl={import.meta.env.PUBLIC_MS_LIVEOPSCONFIG_BASE_URL} authBaseUrl={import.meta.env.PUBLIC_MS_AUTH_BASE_URL} />
     <noscript>JavaScript and an authorised administrator session are required for staff Events. No staff data is included in this page.</noscript>
   </main></body>

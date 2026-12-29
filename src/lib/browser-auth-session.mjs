@@ -1,3 +1,5 @@
+import { websiteAuthMetadata } from './website-metadata.mjs';
+
 export const BROWSER_AUTH_SESSION_STORAGE_KEY = 'bigfootds.web.auth-session.v1';
 
 const maximumEmailLength = 320;
@@ -14,7 +16,7 @@ const tokenPattern = /^[A-Za-z0-9._~-]+$/;
  */
 export class BrowserAuthSessionError extends Error {
   /**
-   * @param {'configuration' | 'invalid-response' | 'rejected' | 'verification-required' | 'storage' | 'unavailable' | 'validation'} kind Safe category for browser presentation.
+   * @param {'configuration' | 'invalid-response' | 'missing' | 'rejected' | 'stale' | 'verification-required' | 'storage' | 'unavailable' | 'validation' | 'ownership_limit'} kind Safe category for browser presentation.
    */
   constructor(kind) {
     super('Browser authentication could not be completed.');
@@ -155,11 +157,10 @@ export function createMsAuthLoginRequest(input) {
       headers: {
         accept: 'application/json',
         'content-type': 'application/json',
-        platformName: 'Website',
-        platformType: 'website',
-        productName: '@bigfootds/web-bigfootds'
+        ...websiteAuthMetadata()
       },
       method: 'POST',
+      redirect: 'error',
       referrerPolicy: 'no-referrer'
     },
     url
@@ -194,6 +195,7 @@ export function createMsAuthTokenPairRequestInit(requestInit, session) {
     cache: 'no-store',
     credentials: 'omit',
     headers,
+    redirect: 'error',
     referrerPolicy: 'no-referrer'
   };
 }
@@ -201,9 +203,9 @@ export function createMsAuthTokenPairRequestInit(requestInit, session) {
 /**
  * Requests a fresh MS-Auth access token with the current pair.
  *
- * MS-Auth uses its persisted refresh-token state only when the access token
- * has expired. When the response omits refreshToken, this keeps the valid
- * refresh token already held by the browser.
+ * MS-Auth checks the supplied refresh token against the stored login even
+ * while the access token is valid. A successful renewal may omit refreshToken,
+ * in which case the browser keeps the existing refresh token.
  *
  * @param {{ apiBaseUrl: string | undefined, session: { accessToken: string, refreshToken: string } }} input Current session and API origin.
  * @returns {{ init: RequestInit, url: URL }} Verification request ready for fetch.
@@ -223,16 +225,19 @@ export function createMsAuthVerificationRequest(input) {
  * @throws {BrowserAuthSessionError} For safe presentation failures.
  */
 export async function signInBrowserAuthSession(input) {
+  const login = bindBrowserLogin(input.storage);
   const request = createMsAuthLoginRequest(input);
   const response = await sendRequest(input.fetchImpl, request);
 
   if (!response.ok) {
     const error = await readResponseError(response);
+    login.check();
     if (error.kind === 'verification-required') clearStoredBrowserAuthSession(input.storage);
     throw error;
   }
 
   const session = await readTokenPairResponse(response);
+  login.check();
   writeStoredBrowserAuthSession(input.storage, session);
   return session;
 }
@@ -250,18 +255,44 @@ export async function verifyStoredBrowserAuthSession(input) {
   const current = readStoredBrowserAuthSession(input.storage);
   if (current === undefined) return undefined;
 
+  const login = bindBrowserLogin(input.storage, current);
   const request = createMsAuthVerificationRequest({ apiBaseUrl: input.apiBaseUrl, session: current });
   const response = await sendRequest(input.fetchImpl, request);
 
   if (!response.ok) {
     const error = await readResponseError(response);
+    login.check();
     if (error.kind === 'rejected' || error.kind === 'verification-required') clearStoredBrowserAuthSession(input.storage);
     throw error;
   }
 
   const renewedSession = await readTokenPairResponse(response, current.refreshToken);
+  login.check();
   writeStoredBrowserAuthSession(input.storage, renewedSession);
   return renewedSession;
+}
+
+/** A renewal can change the access token while the same browser login remains active. */
+export function isCurrentSession(storage, expected) {
+  const saved = readStoredBrowserAuthSession(storage);
+  return Boolean(expected && saved && saved.refreshToken === expected.refreshToken);
+}
+
+/**
+ * Bind work to the sign-in that started it. Concurrent verifications may
+ * replace the access token for the same login. A changed refresh token or
+ * sign-out invalidates pending results, including writes back to storage.
+ * Keep this guard in memory only and never use it to authorise a request.
+ */
+export function bindBrowserLogin(storage, session = readStoredBrowserAuthSession(storage)) {
+  const expected = session?.refreshToken;
+  function current() {
+    return readStoredBrowserAuthSession(storage)?.refreshToken === expected;
+  }
+  function check() {
+    if (!current()) throw new BrowserAuthSessionError('stale');
+  }
+  return { current, check };
 }
 
 async function sendRequest(fetchImpl = fetch, request) {

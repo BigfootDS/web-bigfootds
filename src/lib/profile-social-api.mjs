@@ -1,3 +1,14 @@
+import { publicView } from './public-view.mjs';
+
+/** Fixed owner-only routes. A code may travel only in the redemption body. */
+export const friendCodePath = '/api/v1/relationships/friend-code';
+export const friendCodeRequestPath = friendCodePath + '/requests';
+
+/** Accept the case-sensitive, unpadded 18-byte base64url value from MS-UserRelations. */
+export function isFriendCode(value) {
+  return typeof value === 'string' && /^[A-Za-z0-9_-]{24}$/.test(value);
+}
+
 const maximumTokenLength = 8_192;
 const tokenPattern = /^[A-Za-z0-9._~-]+$/;
 const publicSocialLinkTypes = new Set([
@@ -6,7 +17,7 @@ const publicSocialLinkTypes = new Set([
 
 /** Safe error categories for profile and relationship browser presentation. */
 export class ProfileSocialApiError extends Error {
-  /** @param {'configuration' | 'conflict' | 'invalid-response' | 'not-found' | 'rejected' | 'unavailable' | 'validation'} kind Safe UI category. */
+  /** @param {'configuration' | 'conflict' | 'forbidden' | 'invalid-response' | 'not-found' | 'rate-limited' | 'rejected' | 'signed-out' | 'stale' | 'unavailable' | 'validation'} kind Safe UI category. */
   constructor(kind) {
     super('Profile service request could not be completed.');
     this.kind = kind;
@@ -52,15 +63,30 @@ export function readPublicProfileServiceBaseUrl(value) {
  * browser token and an untrusted display name cannot escape its path segment.
  */
 export function createPublicProfileRequest({ apiBaseUrl, displayName }) {
-  const safeDisplayName = readDisplayName(displayName);
+  return publicRequest(apiBaseUrl, encodeURIComponent(readDisplayName(displayName)));
+}
+
+/**
+ * Resolve only an ID already supplied by an authenticated relationship list.
+ * The public projection never needs a token. Do not use it to discover targets.
+ */
+export function createRelationshipProfileRequest({ apiBaseUrl, id }) {
+  if (typeof id !== 'string' || !/^[A-Za-z0-9._~-]{1,128}$/.test(id) || id === '.' || id === '..') {
+    throw new ProfileSocialApiError('validation');
+  }
+  return publicRequest(apiBaseUrl, 'by-auth-user/' + id);
+}
+
+function publicRequest(apiBaseUrl, path) {
   return {
     init: {
       cache: 'no-store',
       credentials: 'omit',
-      headers: { accept: 'application/json' },
+      redirect: 'error',
+      headers: { accept: publicView },
       referrerPolicy: 'no-referrer'
     },
-    url: new URL(`/profiles/${encodeURIComponent(safeDisplayName)}`, readPublicProfileServiceBaseUrl(apiBaseUrl))
+    url: new URL(`/profiles/${path}`, readPublicProfileServiceBaseUrl(apiBaseUrl))
   };
 }
 
@@ -70,6 +96,8 @@ export function createPublicProfileRequest({ apiBaseUrl, displayName }) {
  *
  * The extra pair headers are not an inferred universal service contract. They
  * are specific to the documented MS-Accounts browser boundary.
+ * @param {{ apiBaseUrl?: string, body?: unknown, method: string, pathname: string, session: { accessToken: string, refreshToken: string } }} options
+ * @returns {{ url: URL, init: RequestInit }}
  */
 export function createMsAccountsRequest({ apiBaseUrl, body, method, pathname, session }) {
   if (!['GET', 'PATCH', 'POST'].includes(method) || !['/profiles', '/profiles/me'].includes(pathname)) {
@@ -102,7 +130,7 @@ export function createMsAccountsRequest({ apiBaseUrl, body, method, pathname, se
  * MS-UserRelations derives the caller only from accessToken.
  */
 export function createMsUserRelationsRequest({ apiBaseUrl, body, method, pathname, session }) {
-  if (!['GET', 'POST', 'DELETE'].includes(method) || !isRelationshipPath(pathname)) {
+  if (!isRelationshipRequest(method, pathname, body)) {
     throw new ProfileSocialApiError('validation');
   }
 
@@ -119,10 +147,25 @@ export function createMsUserRelationsRequest({ apiBaseUrl, body, method, pathnam
       credentials: 'omit',
       headers,
       method,
+      redirect: 'error',
       referrerPolicy: 'no-referrer'
     },
     url: new URL(pathname, readPublicProfileServiceBaseUrl(apiBaseUrl))
   };
+}
+
+/** Reject extra fields, including identity data or a code echoed on a status read. */
+export function readFriendCodeResult(method, pathname, value) {
+  if (!isRecord(value) || Object.keys(value).length !== 1) throw new ProfileSocialApiError('invalid-response');
+  if (pathname === friendCodePath) {
+    if (method === 'GET' && typeof value.active === 'boolean') return { active: value.active };
+    if (method === 'DELETE' && value.active === false) return { active: false };
+    if (method === 'POST' && isFriendCode(value.code)) return { code: value.code };
+  }
+  if (pathname === friendCodeRequestPath && method === 'POST' && typeof value.changed === 'boolean') {
+    return { changed: value.changed };
+  }
+  throw new ProfileSocialApiError('invalid-response');
 }
 
 /** Reads the bounded owner relationship page without accepting profile data. */
@@ -157,7 +200,8 @@ export function readRelationshipSummary(value) {
 export function readPublicProfile(value) {
   if (!isRecord(value) || Object.keys(value).some((key) => ![
     'id', 'biography', 'displayName', 'nameplate', 'profilePictureBackgroundUrl',
-    'profilePictureForegroundUrl', 'socialLinks', 'tag', 'createdAt', 'updatedAt'
+    'profilePictureForegroundUrl', 'socialLinks', 'tag', 'createdAt', 'updatedAt',
+    'nameplateBackgroundId', 'profilePictureId', 'badgeIds', 'titleId'
   ].includes(key))) {
     throw new ProfileSocialApiError('invalid-response');
   }
@@ -186,6 +230,7 @@ export function readPublicProfile(value) {
 
   return {
     ...profile,
+    ...readCosmeticSelection(value),
     ...(value.id === undefined ? {} : { id: value.id }),
     ...(value.profilePictureBackgroundUrl === undefined ? {} : { profilePictureBackgroundUrl: value.profilePictureBackgroundUrl }),
     ...(value.profilePictureForegroundUrl === undefined ? {} : { profilePictureForegroundUrl: value.profilePictureForegroundUrl })
@@ -215,6 +260,7 @@ export function readEditableProfile(value) {
   if (!isRecord(value)) throw new ProfileSocialApiError('invalid-response');
 
   return {
+    ...readCosmeticSelection(value),
     biography: readOptionalBoundedString(value.biography, 190),
     displayName: readDisplayName(value.displayName),
     nameplate: readOptionalBoundedString(value.nameplate, 128),
@@ -223,6 +269,18 @@ export function readEditableProfile(value) {
     socialLinks: readEditableSocialLinks(value.socialLinks),
     tag: readOptionalTag(value.tag)
   };
+}
+
+/** Validate the complete optional selection as one unit; never accept partial or duplicate badges. */
+function readCosmeticSelection(value) {
+  const keys = ['nameplateBackgroundId', 'profilePictureId', 'badgeIds', 'titleId'];
+  if (keys.every(key => !Object.hasOwn(value, key))) return {};
+  const id = value => typeof value === 'string' && /^[a-z][a-z0-9._-]{0,79}$/.test(value);
+  if (!keys.every(key => Object.hasOwn(value, key))
+    || !['nameplateBackgroundId', 'profilePictureId', 'titleId'].every(key => value[key] === null || id(value[key]))
+    || !Array.isArray(value.badgeIds) || value.badgeIds.length > 3 || !value.badgeIds.every(id)
+    || new Set(value.badgeIds).size !== value.badgeIds.length) throw new ProfileSocialApiError('invalid-response');
+  return { nameplateBackgroundId: value.nameplateBackgroundId, profilePictureId: value.profilePictureId, badgeIds: [...value.badgeIds], titleId: value.titleId };
 }
 
 /** Maps an owner profile response to safe editor data and safe HTTP categories. */
@@ -341,7 +399,9 @@ function isSafeHttpsUrl(value) {
 }
 
 function readOptionalHttpsUrl(value) {
-  if (value === undefined) return '';
+  // An empty string is the editor's representation of "no stored URL"; it must
+  // survive a review round trip instead of being rejected as unsafe.
+  if (value === undefined || value === '') return '';
   if (typeof value !== 'string' || !isSafeHttpsUrl(value)) throw new ProfileSocialApiError('invalid-response');
   return value;
 }
@@ -354,7 +414,15 @@ function isLoopbackHost(hostname) {
   return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]';
 }
 
-function isRelationshipPath(pathname) {
+function isRelationshipRequest(method, pathname, body) {
+  if (pathname === friendCodePath) {
+    if (method === 'POST') return isRecord(body) && Object.keys(body).length === 0;
+    return (method === 'GET' || method === 'DELETE') && body === undefined;
+  }
+  if (pathname === friendCodeRequestPath) {
+    return method === 'POST' && isRecord(body) && Object.keys(body).length === 1 && isFriendCode(body.code);
+  }
+  if (!['GET', 'POST', 'DELETE'].includes(method) || typeof pathname !== 'string' || /\/\.{1,2}(?:\/|$)/.test(pathname)) return false;
   return /^\/api\/v1\/relationships\/(?:summary|friends(?:\/[A-Za-z0-9._~-]+)?|blocks(?:\/[A-Za-z0-9._~-]+)?|friend-requests(?:\/(?:incoming|outgoing|[A-Za-z0-9._~-]+(?:\/respond)?))?)$/.test(pathname);
 }
 

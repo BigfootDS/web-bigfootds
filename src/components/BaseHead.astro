@@ -7,6 +7,7 @@ import OrganizationSd from './GoogleStructuredData/OrganizationSd.astro';
 
 interface Props {
 	title: string;
+	titleKey?: string;
 	description: string;
 	image?: string;
 }
@@ -23,15 +24,11 @@ const { title, description, image = "/OpenGraphFallback.png" } = Astro.props;
 <link rel="icon" type="image/svg+xml" href="/favicon.ico" />
 <meta name="generator" content={Astro.generator} />
 
-<!-- Font preloads -->
-<link rel="preload" href="/fonts/NotoSans-VariableFont_wdth,wght.woff2" as="font" type="font/woff" crossorigin />
-<link rel="preload" href="/fonts/NotoSansJP-VariableFont_wght.woff2" as="font" type="font/woff" crossorigin />
-
 <!-- Canonical URL -->
 <link rel="canonical" href={canonicalURL} />
 
 <!-- Primary Meta Tags -->
-<title>{title ? title + " | BigfootDS" : "BigfootDS"}</title>
+<title data-page-title={Astro.props.titleKey}>{title ? title + " | BigfootDS" : "BigfootDS"}</title>
 <meta name="title" content={title ? title + " | BigfootDS" : "BigfootDS"} />
 <meta name="description" content={description} />
 
@@ -53,10 +50,3 @@ const { title, description, image = "/OpenGraphFallback.png" } = Astro.props;
 <OrganizationSd />
 
 <link rel="sitemap" href="/sitemap-index.xml" />
-
-<link
-    rel="alternate"
-    type="application/rss+xml"
-    title="BigfootDS"
-    href={new URL("rss.xml", Astro.site)}
-/>

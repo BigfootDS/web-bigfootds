@@ -1,20 +1,7 @@
 ---
-import BaseHead from '../../components/BaseHead.astro';
-import Footer from '../../components/Footer.astro';
-import Header from '../../components/Header.astro';
+import PublicPage from '../../layouts/PublicPage.astro';
 import LiveOpsDiscovery from '../../components/LiveOpsDiscovery.astro';
 ---
-
-<!doctype html>
-<html lang="en">
-	<head>
-		<BaseHead title="Events" description="Current public BigfootDS events." />
-	</head>
-	<body>
-		<Header />
-		<main>
-			<LiveOpsDiscovery />
-		</main>
-		<Footer />
-	</body>
-</html>
+<PublicPage title="Events" titleKey="nav.events" description="Browse upcoming, current and past BigfootDS events.">
+	<LiveOpsDiscovery />
+</PublicPage>

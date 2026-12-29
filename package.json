@@ -47,13 +47,14 @@
   },
   "devDependencies": {
     "@testing-library/react": "^16.3.0",
-    "jsdom": "^26.1.0",
+    "jsdom": "^29.1.1",
     "playwright-core": "1.61.0",
     "vitest": "^4.1.11",
     "yaml": "^2.9.1"
   },
   "overrides": {
     "svgo": {
+      "css-select": "7.0.0",
       "css-what": "8.1.0"
     }
   }

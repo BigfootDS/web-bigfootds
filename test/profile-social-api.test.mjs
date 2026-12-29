@@ -37,6 +37,7 @@ test('builds anonymous public profile lookups and pair-carrying MS-Accounts requ
     body: { biography: 'BigfootDS tinkerer.' }
   });
 
+  assert.equal(ownerRequest.init.redirect, 'error');
   assert.equal(publicRequest.url.href, 'https://accounts.bigfootds.dev/profiles/Alex%20Stormwood');
   assert.equal(publicRequest.init.credentials, 'omit');
   assert.equal(publicRequest.init.headers.accept, 'application/json; bds-view=2');
@@ -202,4 +203,13 @@ test('rejects malformed issuance, failed revocation and identity or code disclos
     ['DELETE', path, { active: true }], ['POST', path + '/requests', { changed: true, code }],
     ['POST', path + '/requests', { changed: 'true' }], ['POST', path, null]
   ]) assert.throws(() => readFriendCodeResult(...args), isInvalidResponseError);
+});
+
+test('rejects invalid relationship IDs before profile lookup or command selection', () => {
+  const page = id => ({ hasMore: false, items: [{ friendAuthUserId: id }], nextCursor: null });
+  for (const id of ['.', '..', '', 'a/b', 'a?foo', 'x'.repeat(129), null, 4]) {
+    assert.throws(() => readRelationshipPage(page(id), 'friendAuthUserId'), isInvalidResponseError);
+  }
+  const id = 'x'.repeat(128);
+  assert.deepEqual(readRelationshipPage(page(id), 'friendAuthUserId'), [{ id }]);
 });

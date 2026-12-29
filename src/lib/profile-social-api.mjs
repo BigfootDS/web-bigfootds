@@ -1,5 +1,10 @@
 import { publicView } from './public-view.mjs';
 
+/** Only accept a single opaque path segment for profile lookups and relationship actions. */
+export function isRelationshipId(value) {
+  return typeof value === 'string' && /^[A-Za-z0-9._~-]{1,128}$/.test(value) && value !== '.' && value !== '..';
+}
+
 /** Fixed owner-only routes. A code may travel only in the redemption body. */
 export const friendCodePath = '/api/v1/relationships/friend-code';
 export const friendCodeRequestPath = friendCodePath + '/requests';
@@ -71,7 +76,7 @@ export function createPublicProfileRequest({ apiBaseUrl, displayName }) {
  * The public projection never needs a token. Do not use it to discover targets.
  */
 export function createRelationshipProfileRequest({ apiBaseUrl, id }) {
-  if (typeof id !== 'string' || !/^[A-Za-z0-9._~-]{1,128}$/.test(id) || id === '.' || id === '..') {
+  if (!isRelationshipId(id)) {
     throw new ProfileSocialApiError('validation');
   }
   return publicRequest(apiBaseUrl, 'by-auth-user/' + id);
@@ -118,6 +123,7 @@ export function createMsAccountsRequest({ apiBaseUrl, body, method, pathname, se
       credentials: 'omit',
       headers,
       method,
+      redirect: 'error',
       referrerPolicy: 'no-referrer'
     },
     url: new URL(pathname, readPublicProfileServiceBaseUrl(apiBaseUrl))
@@ -176,7 +182,7 @@ export function readRelationshipPage(value, idField) {
   if (value.items.length > 100) throw new ProfileSocialApiError('invalid-response');
 
   return value.items.map((item) => {
-    if (!isRecord(item) || typeof item[idField] !== 'string' || item[idField].length === 0) {
+    if (!isRecord(item) || !isRelationshipId(item[idField])) {
       throw new ProfileSocialApiError('invalid-response');
     }
     return { id: item[idField] };

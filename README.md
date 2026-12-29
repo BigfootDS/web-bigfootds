@@ -64,7 +64,7 @@ npm run dev
 
 The production value derives from the existing canonical GitHub organisation variable `MS_AUTH_BASE_URL`; do not create a second unrelated base-URL variable. The Pages workflow maps it to Astro's public `PUBLIC_MS_AUTH_BASE_URL` build value. MS-Auth still needs the exact deployment value `CORS_ALLOWED_ORIGINS=https://bigfootds.com` before a browser request can succeed. Use the exact HTTPS origin, no wildcard, path, or trailing route. The browser requests omit cookies, disable caching, and use [a no-referrer policy](https://developer.mozilla.org/en-US/docs/Web/Security/Practical_implementation_guides/Referrer_policy).
 
-At this foundation stage, the browser sends a token pair only to MS-Auth:
+Auth owns login and verification. Accounts, UserRelations and the direct editorial clients also send the token pair to their configured origins for protected operations. Each client uses the headers its service expects. Public reads omit credentials.
 
 | Action | Request contract |
 | --- | --- |
@@ -81,7 +81,7 @@ The verification page also requests a replacement through `POST /v1/users/public
 
 Normal Auth access now requires current verified-email state, including existing unverified accounts and stale token pairs. The website clears a verification-rejected stored session and directs the visitor to the manual/resend flow. Profile, Connections and staff News panels hide their protected controls and show the same recovery link when this happens. Successful verification returns to explicit sign-in and profile creation. Passwords, email, codes and raw server errors remain transient; only a valid normal token pair enters the established browser session record.
 
-Requests omit cookies/referrers, reject redirects and disable caching. The website never calls MS-Email/Postmark or receives a service credential. The existing canonical service origin mappings and exact Accounts CORS configuration are unchanged. The Auth contract, website and local Email template copy need a separately approved coordinated release; the new Auth encryption key and Postmark publication are production checkpoints. The old website expects eight-character codes, so normal independent pushes do not provide an atomic onboarding rollout.
+Requests omit cookies/referrers, reject redirects and disable caching. The website never calls MS-Email/Postmark or receives a service credential. The existing canonical service origin mappings and exact Accounts CORS configuration are unchanged. Both the deployed website and this candidate accept 32-character verification codes. A future change to that format requires a coordinated rollout with Auth and the email template.
 
 ## Password recovery
 

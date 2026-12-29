@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import { BROWSER_AUTH_SESSION_STORAGE_KEY, BrowserAuthSessionError } from '../lib/browser-auth-session.mjs';
 import { createRelationshipClient } from '../lib/relationship-client.mjs';
-import { friendCodePath, friendCodeRequestPath, isFriendCode } from '../lib/profile-social-api.mjs';
+import { friendCodePath, friendCodeRequestPath, isFriendCode, isRelationshipId, ProfileSocialApiError } from '../lib/profile-social-api.mjs';
 import { EmailVerificationRequiredNotice } from './EmailVerificationRecovery.jsx';
 import FriendsView from './FriendsView.jsx';
 import '../styles/account.css';
@@ -12,7 +12,7 @@ const root = '/api/v1/relationships/';
 
 /** Declining an invitation leaves its sender unblocked. A block is a separate command. */
 function command(action, id) {
-  if (!/^[A-Za-z0-9._~-]+$/.test(id) || id === '.' || id === '..') throw new ProfileSocialApiError('validation');
+  if (!isRelationshipId(id)) throw new ProfileSocialApiError('validation');
   switch (action) {
     case 'Block':
       return ['POST', 'blocks', { targetAuthUserId: id }];
@@ -180,7 +180,7 @@ function Connections({ client, accountsBaseUrl }) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const targetAuthUserId = String(form.get('targetAuthUserId') ?? '').trim();
-    if (!/^[A-Za-z0-9._~-]{1,128}$/.test(targetAuthUserId)) {
+    if (!isRelationshipId(targetAuthUserId)) {
       setStatus('Enter a valid opaque account ID.');
       return;
     }

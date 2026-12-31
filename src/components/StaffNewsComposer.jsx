@@ -1,8 +1,7 @@
-import { EditorContent, useEditor } from '@tiptap/react';
-import StarterKit from '@tiptap/starter-kit';
 import { useEffect, useRef, useState } from 'react';
 
-import { BrowserAuthSessionError } from '../lib/browser-auth-session.mjs';
+import { articleImages } from './NewsMediaPicker.jsx';
+import { BrowserAuthSessionError, bindBrowserLogin, BROWSER_AUTH_SESSION_STORAGE_KEY } from '../lib/browser-auth-session.mjs';
 import { EmailVerificationRequiredNotice, useEmailVerificationRecovery } from './EmailVerificationRecovery.jsx';
 import {
   EditorialNewsApiError,
@@ -21,10 +20,11 @@ import {
   sendEditorialMediaUpload
 } from '../lib/editorial-news-api.mjs';
 import { createRichNewsDocumentFromTiptap, createTiptapNewsDocument } from '../lib/news-editor-document.mjs';
-import { NewsImage, NewsImageGallery, NewsYoutube } from '../lib/news-editor-extensions.mjs';
 import { createLocalNewsEditorDemo, createLocalNewsEditorDemoAssets, isLocalNewsEditorDemo } from '../lib/news-editor-local-demo.mjs';
-import { StaffNewsDocumentPreview } from './StaffNewsDocumentPreview.jsx';
+import { StaffNewsRichEditor } from './StaffNewsRichEditor.jsx';
 import '../styles/staff-news.css';
+
+export { StaffNewsRichEditor };
 
 const emptyEditorDocument = { content: [{ type: 'paragraph' }], type: 'doc' };
 
@@ -51,28 +51,63 @@ export default function StaffNewsComposer({ apiBaseUrl, authBaseUrl }) {
   }, [saveNotice]);
   const { requiresVerification, verifySession } = useEmailVerificationRecovery();
   const [assets, setAssets] = useState([]);
-  const [selectedAssets, setSelectedAssets] = useState([]);
-  const [galleryLayout, setGalleryLayout] = useState('carousel');
   const [isLocalDemo, setIsLocalDemo] = useState(false);
   const [isStandaloneLocalDemo, setIsStandaloneLocalDemo] = useState(false);
-  const editorRef = useRef(null);
+  const login = useRef();
   const previewUrls = useRef(new Set());
-  const previewActive = useRef(true);
+
+  function clearPreviews() {
+    for (const url of previewUrls.current) URL.revokeObjectURL(url);
+    previewUrls.current.clear();
+  }
+
+  /** Storage events only reach other documents. End this visit explicitly on local rejection too. */
+  function endVisit(visit, message = 'Your staff sign-in has ended. Please sign in again.') {
+    if (!visit?.active) return;
+    visit.active = false;
+    login.current = undefined;
+    clearPreviews();
+    setDraft(undefined);
+    setRevision(undefined);
+    setAssets([]);
+    setDirty(false);
+    setSaveNotice(undefined);
+    setPhase('signed-out');
+    setStatus(message);
+  }
+
+  /** Ignore old requests after unmount and discard private state when the login changes mid-request. */
+  function currentLogin(guard) {
+    if (!guard || guard !== login.current || !guard.visit.active) return false;
+    try {
+      if (guard.current()) return true;
+    } catch {
+      // Storage is unreadable, so this draft can no longer be tied to a verified login.
+    }
+    endVisit(guard.visit);
+    return false;
+  }
 
   useEffect(() => {
-    previewActive.current = true;
+    const visit = { active: true };
+    function changed(event) {
+      if (event.key && event.key !== BROWSER_AUTH_SESSION_STORAGE_KEY) return;
+      if (event.type === 'storage' && event.key && currentLogin(login.current)) return;
+      endVisit(visit, 'Your sign-in changed. Reopen the editor before continuing.');
+    }
+    window.addEventListener('pagehide', changed);
+    window.addEventListener('storage', changed);
+    void loadDraft(visit);
     return () => {
-      previewActive.current = false;
-      for (const url of previewUrls.current) URL.revokeObjectURL(url);
-      previewUrls.current.clear();
+      visit.active = false;
+      login.current = undefined;
+      clearPreviews();
+      window.removeEventListener('pagehide', changed);
+      window.removeEventListener('storage', changed);
     };
-  }, []);
-
-  useEffect(() => {
-    void loadDraft();
   }, [apiBaseUrl, authBaseUrl]);
 
-  async function loadDraft() {
+  async function loadDraft(visit) {
     if (!apiBaseUrl || !authBaseUrl) {
       setPhase('unavailable');
       setStatus('News administration is not available in this deployment yet.');
@@ -85,7 +120,6 @@ export default function StaffNewsComposer({ apiBaseUrl, authBaseUrl }) {
       setDraft(createLocalNewsEditorDemo(locale));
       setAssets(createLocalNewsEditorDemoAssets());
       setSelectedLocale(locale);
-      setSelectedAssets([]);
       setIsLocalDemo(true);
       setIsStandaloneLocalDemo(true);
       setPhase('ready');
@@ -93,8 +127,12 @@ export default function StaffNewsComposer({ apiBaseUrl, authBaseUrl }) {
       return;
     }
     try {
+      const guard = { ...bindBrowserLogin(localStorage), visit };
+      login.current = guard;
       const session = await verifySession({ apiBaseUrl: authBaseUrl, storage: window.localStorage });
       if (!session) throw new EditorialNewsApiError('rejected');
+      if (!visit.active) return;
+      guard.check();
       if (id === null) {
         setDraft(createEmptyDraft(locale));
         setIsLocalDemo(false);
@@ -105,7 +143,9 @@ export default function StaffNewsComposer({ apiBaseUrl, authBaseUrl }) {
         return;
       }
       const { post, revision } = await readVersionedDraft(id, session);
+      if (!currentLogin(guard)) return;
       const normalisedDraft = createEditableDraft(post);
+      void loadImages(normalisedDraft, visit);
       setRevision(revision);
       setDraft(normalisedDraft);
       setIsLocalDemo(false);
@@ -116,30 +156,71 @@ export default function StaffNewsComposer({ apiBaseUrl, authBaseUrl }) {
         ? 'This post is published. Unpublish it before changing its content.'
         : 'News record loaded.');
     } catch (error) {
-      setPhase(isSignInRejection(error) ? 'signed-out' : 'unavailable');
+      if (!visit.active) return;
+      if (isSignInRejection(error)) return endVisit(visit);
+      setPhase('unavailable');
       setStatus(statusForError(error));
     }
   }
 
+  /** Retry reads once after renewal. Writes are never replayed. */
   async function requestWithCurrentSession(createRequest, verifiedSession = undefined) {
-    const session = verifiedSession ?? await verifySession({ apiBaseUrl: authBaseUrl, storage: window.localStorage });
-    if (!session) throw new EditorialNewsApiError('rejected');
-    let request = createRequest(session);
-    let response;
+    const guard = login.current;
     try {
-      response = await fetch(request.url, request.init);
-    } catch {
-      throw new EditorialNewsApiError('unavailable');
+      for (let attempt = 0; attempt < 2; attempt++) {
+        if (!currentLogin(guard)) throw new BrowserAuthSessionError('stale');
+        const session = attempt === 0 && verifiedSession
+          ? verifiedSession
+          : await verifySession({ apiBaseUrl: authBaseUrl, storage: window.localStorage });
+        if (!session || !currentLogin(guard)) throw new EditorialNewsApiError('rejected');
+        const request = createRequest(session);
+        let response;
+        try {
+          response = await fetch(request.url, request.init);
+        } catch {
+          throw new EditorialNewsApiError('unavailable');
+        }
+        if (!currentLogin(guard)) throw new BrowserAuthSessionError('stale');
+        if (![401, 403].includes(response.status)) return response;
+        if (request.init.method !== 'GET') break;
+        // The reader decides whether access to an individual resource is optional.
+        // An asset capability can be denied even after MS-Auth confirms this login.
+        if (attempt === 1) return response;
+      }
+      throw new EditorialNewsApiError('rejected');
+    } catch (error) {
+      if (isSignInRejection(error) || !currentLogin(guard)) endVisit(guard?.visit);
+      throw error;
     }
-    if (response.status !== 401 && response.status !== 403) return response;
+  }
 
-    const renewed = await verifySession({ apiBaseUrl: authBaseUrl, storage: window.localStorage });
-    if (!renewed) return response;
-    request = createRequest(renewed);
+  /** Resolve only opaque references from the loaded record, in sequence to avoid racing renewals. */
+  async function loadImages(record, visit) {
+    const images = new Map(articleImages(record.content).map(image => [image.assetId, image]));
+    for (const image of images.values()) {
+      if (!visit.active) return;
+      const previewUrl = await loadPreview(image.assetId);
+      if (visit.active) setAssets(current => [...current, { ...image, previewUrl }]);
+    }
+  }
+
+  async function loadPreview(assetId) {
+    const guard = login.current;
     try {
-      return await fetch(request.url, request.init);
+      const response = await requestWithCurrentSession(session => createEditorialMediaPreviewRequest({
+        apiBaseUrl, assetId, session
+      }));
+      const url = await readEditorialMediaPreviewResponse({ response });
+      if (!currentLogin(guard)) {
+        URL.revokeObjectURL(url);
+        return;
+      }
+      previewUrls.current.add(url);
+      return url;
     } catch {
-      throw new EditorialNewsApiError('unavailable');
+      // Storage and capability failures may fall back to alt text only for a current login.
+      currentLogin(guard);
+      return undefined;
     }
   }
 
@@ -194,6 +275,7 @@ export default function StaffNewsComposer({ apiBaseUrl, authBaseUrl }) {
 
   async function saveDraft() {
     if (busy || (draft.id && !revision)) return;
+    const guard = login.current;
     let contents;
     try {
       contents = draft.content.map((entry) => ({
@@ -227,6 +309,7 @@ export default function StaffNewsComposer({ apiBaseUrl, authBaseUrl }) {
         // POST has no revision. Keep the new ID even if the follow-up GET
         // fails, otherwise clicking Save again would create a second post.
         created = await readEditorialNewsPostResponse(response);
+        if (!currentLogin(guard)) return;
         replaceDraft(created, 'Draft created. Checking its revision…');
         saved = await readVersionedDraft(created.id);
         if (JSON.stringify(saved.post) !== JSON.stringify(created)) {
@@ -235,10 +318,12 @@ export default function StaffNewsComposer({ apiBaseUrl, authBaseUrl }) {
       } else {
         saved = await readVersionedEditorialNewsPostResponse(response, draft.id);
       }
+      if (!currentLogin(guard)) return;
       setRevision(saved.revision);
       replaceDraft(saved.post, 'News record loaded.');
       setSaveNotice({ text: 'Draft saved.' });
     } catch (error) {
+      if (!currentLogin(guard)) return;
       if (created) {
         setStatus('Draft created.');
         setSaveNotice({ error: true, text: 'Draft created, but its revision could not be confirmed. Reopen it from News administration before editing.' });
@@ -301,6 +386,7 @@ export default function StaffNewsComposer({ apiBaseUrl, authBaseUrl }) {
       setStatus('Save this draft before changing its publication state.');
       return;
     }
+    const guard = login.current;
     setBusy(true);
     setSaveNotice(undefined);
     try {
@@ -312,10 +398,11 @@ export default function StaffNewsComposer({ apiBaseUrl, authBaseUrl }) {
         session
       }));
       const changed = await readVersionedEditorialNewsPostResponse(response, draft.id);
+      if (!currentLogin(guard)) return;
       setRevision(changed.revision);
       replaceDraft(changed.post, success);
     } catch (error) {
-      setStatus(statusForError(error));
+      if (currentLogin(guard)) setStatus(statusForError(error));
     } finally {
       setBusy(false);
     }
@@ -332,117 +419,52 @@ export default function StaffNewsComposer({ apiBaseUrl, authBaseUrl }) {
     setStatus(nextStatus);
   }
 
-  async function uploadImage(event) {
-    event.preventDefault();
-    const uploadForm = event.currentTarget;
+  /** Keep verified uploads available in this tab until the author places them in the document. */
+  async function uploadImage(uploadForm) {
+    const guard = login.current;
     const form = new FormData(uploadForm);
     const file = form.get('image');
     const alt = String(form.get('alt') ?? '').trim();
     const caption = String(form.get('caption') ?? '').trim();
     if (!(file instanceof File) || file.size === 0 || !alt) {
-      setStatus('Choose an image and provide concise alt text before uploading.');
-      return;
+      throw new EditorialNewsApiError('validation');
     }
-
-    setStatus('Requesting a one-image upload capability…');
+    const intentResponse = await requestWithCurrentSession((session) => createEditorialMediaUploadIntentRequest({
+      apiBaseUrl,
+      byteLength: file.size,
+      contentType: file.type,
+      session
+    }));
+    const intent = await readEditorialMediaUploadIntentResponse(intentResponse);
+    if (!currentLogin(guard)) return;
     try {
-      const intentResponse = await requestWithCurrentSession((session) => createEditorialMediaUploadIntentRequest({
-        apiBaseUrl,
-        byteLength: file.size,
-        contentType: file.type,
-        session
-      }));
-      const intent = await readEditorialMediaUploadIntentResponse(intentResponse);
       await sendEditorialMediaUpload({ file, upload: intent.upload });
-      const completionResponse = await requestWithCurrentSession((session) => createEditorialMediaCompleteRequest({
-        apiBaseUrl,
-        assetId: intent.assetId,
-        session
-      }));
-      const completed = await readEditorialMediaCompletionResponse(completionResponse);
-      let previewUrl;
-      try {
-        const previewResponse = await requestWithCurrentSession((session) => createEditorialMediaPreviewRequest({
-          apiBaseUrl,
-          assetId: completed.assetId,
-          session
-        }));
-        previewUrl = await readEditorialMediaPreviewResponse({ response: previewResponse });
-        if (!previewActive.current) {
-          URL.revokeObjectURL(previewUrl);
-          return;
-        }
-        previewUrls.current.add(previewUrl);
-      } catch {
-        // Preview transport is an editor aid only. Completion already proved the
-        // opaque asset is valid and ready for document insertion.
-      }
-      const asset = {
-        ...completed,
-        alt,
-        ...(caption === '' ? {} : { caption }),
-        ...(previewUrl === undefined ? {} : { previewUrl })
-      };
-      setAssets((current) => [...current, asset]);
-      setStatus(previewUrl === undefined
-        ? 'Image verified. Its temporary preview could not be loaded, but it can still be inserted into the article or selected for a gallery.'
-        : 'Image verified. Insert it into the article or select it with another image for a gallery.');
-      uploadForm.reset();
     } catch (error) {
-      setStatus(error instanceof EditorialNewsApiError && error.kind === 'validation'
-        ? 'Use a JPEG, PNG, or WebP image no larger than 10 MiB.'
-        : 'The image could not be uploaded and verified. It was not added to the article.');
+      currentLogin(guard);
+      throw error;
     }
+    if (!currentLogin(guard)) return;
+    const completionResponse = await requestWithCurrentSession((session) => createEditorialMediaCompleteRequest({
+      apiBaseUrl,
+      assetId: intent.assetId,
+      session
+    }));
+    const completed = await readEditorialMediaCompletionResponse(completionResponse);
+    const previewUrl = await loadPreview(completed.assetId);
+    if (!currentLogin(guard)) return;
+    const asset = { assetId: completed.assetId, alt, caption, previewUrl, uploaded: true };
+    setAssets(current => [...current.filter(item => item.assetId !== asset.assetId), asset]);
+    uploadForm.reset();
+    return asset;
   }
 
-  function insertImage(asset) {
-    editorRef.current?.chain().focus().insertContent({ attrs: assetToImageAttrs(asset), type: 'image' }).run();
-  }
-
-  function toggleGalleryAsset(assetId) {
-    setSelectedAssets((current) => current.includes(assetId)
-      ? current.filter((candidate) => candidate !== assetId)
-      : [...current, assetId]);
-  }
-
-  function insertGallery() {
-    const images = selectedAssets.map((assetId) => assets.find((asset) => asset.assetId === assetId)).filter(Boolean);
-    if (images.length < 2) {
-      setStatus('Select at least two verified images to insert a gallery.');
-      return;
-    }
-    editorRef.current?.chain().focus().insertContent({
-      attrs: { layout: galleryLayout },
-      content: images.map((asset) => ({ attrs: assetToImageAttrs(asset), type: 'image' })),
-      type: 'imageGallery'
-    }).run();
-  }
-
-  function moveGalleryAsset(assetId, direction) {
-    setSelectedAssets((current) => {
-      const index = current.indexOf(assetId);
-      const nextIndex = index + direction;
-      if (index < 0 || nextIndex < 0 || nextIndex >= current.length) return current;
-      const next = [...current];
-      [next[index], next[nextIndex]] = [next[nextIndex], next[index]];
-      return next;
-    });
-  }
-
-  function insertYoutube(event) {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
+  function videoFromForm(form) {
     const videoId = readYoutubeVideoId(String(form.get('video') ?? ''));
     const startAt = String(form.get('startAt') ?? '').trim();
     if (videoId === undefined || (startAt !== '' && (!/^\d+$/.test(startAt) || Number(startAt) > 86_400))) {
-      setStatus('Use a YouTube video URL or ID and an optional start time up to 86,400 seconds.');
-      return;
+      return undefined;
     }
-    editorRef.current?.chain().focus().insertContent({
-      attrs: { ...(startAt === '' ? {} : { startAt: Number(startAt) }), videoId },
-      type: 'youtube'
-    }).run();
-    event.currentTarget.reset();
+    return { type: 'youtube', attrs: { videoId, ...(startAt ? { startAt: Number(startAt) } : {}) } };
   }
 
   if (requiresVerification) return <EmailVerificationRequiredNotice />;
@@ -455,6 +477,10 @@ export default function StaffNewsComposer({ apiBaseUrl, authBaseUrl }) {
   const locked = draft.status === 'published' || draft.status === 'archived';
   const readOnly = locked || busy || Boolean(draft.id && !revision);
   const localDemo = isLocalDemo || isLocalNewsEditorDemo(draft);
+  const cover = articleImages([content])[0];
+  const coverPreview = assets.find(asset => asset.assetId === cover?.assetId)?.previewUrl;
+  const used = new Set(articleImages(draft.content).map(image => image.assetId));
+  const unused = assets.filter(asset => asset.uploaded && !used.has(asset.assetId));
   return (
     <section className="staff-news" aria-labelledby="staff-news-composer-heading">
       <p><a href="/admin/news/">← News administration</a></p>
@@ -482,6 +508,19 @@ export default function StaffNewsComposer({ apiBaseUrl, authBaseUrl }) {
           </form>
         </details>
 
+        <section className="staff-news-cover" aria-labelledby="cover-heading">
+          {!cover && <img src="/OpenGraphFallback.png" alt="Default BigfootDS artwork" />}
+          {coverPreview && <img src={coverPreview} alt={cover.alt} />}
+          <div>
+            <h2 id="cover-heading">Article cover</h2>
+            <p aria-live="polite">{cover
+              ? <>Banner and News card for {selectedLocale} · <strong>{cover.alt}</strong>{!coverPreview && ' (preview unavailable)'}</>
+              : 'The banner and News card will use the default BigfootDS artwork.'}</p>
+            <p>The first image in the article also appears on the banner and News card. A gallery or carousel counts from its first image.</p>
+            {!locked && <p>Place the cursor in the article and choose <strong>+ Insert</strong> to add media. Select an image block to edit or move it.</p>}
+          </div>
+        </section>
+
         <fieldset className="staff-news__content" disabled={readOnly}>
           <legend>Article content</legend>
           <label>Title<input value={content.title} onChange={(event) => updateSelectedContent({ title: event.target.value })} maxLength="200" required /></label>
@@ -492,51 +531,15 @@ export default function StaffNewsComposer({ apiBaseUrl, authBaseUrl }) {
             disabled={readOnly}
             document={content.document}
             onChange={(document) => updateSelectedContent({ document })}
-            onReady={(editor) => { editorRef.current = editor; }}
+            onUpload={localDemo ? undefined : uploadImage}
+            onVideo={videoFromForm}
           />
         </fieldset>
 
-        {!locked && <details className="staff-news__media" open inert={readOnly}>
-          <summary>Media and embeds</summary>
-          <p>Uploads use a one-image Cloud Storage capability. The article stores only a verified opaque media ID.</p>
-          <form onSubmit={uploadImage}>
-            <label>Image file<input name="image" accept="image/jpeg,image/png,image/webp" type="file" required /></label>
-            <label>Alt text<input name="alt" maxLength="300" required /></label>
-            <label>Caption (optional)<input name="caption" maxLength="600" /></label>
-            <button type="submit">Upload and verify image</button>
-          </form>
-          {assets.length > 0 && <>
-            <ul className="staff-news__media-list">
-              {assets.map((asset) => <li key={asset.assetId}>
-                {asset.previewUrl === undefined
-                  ? <p className="staff-news__media-preview-unavailable">Temporary image preview unavailable.</p>
-                  : <img alt={asset.alt} src={asset.previewUrl} />}
-                <p>{asset.alt}</p>
-                <button type="button" onClick={() => insertImage(asset)}>Insert image</button>
-                <label><input checked={selectedAssets.includes(asset.assetId)} onChange={() => toggleGalleryAsset(asset.assetId)} type="checkbox" /> Include in gallery</label>
-              </li>)}
-            </ul>
-            {selectedAssets.length > 0 && <ol className="staff-news__gallery-order" aria-label="Gallery image order">
-              {selectedAssets.map((assetId, index) => {
-                const asset = assets.find((candidate) => candidate.assetId === assetId);
-                return asset === undefined ? null : <li key={asset.assetId}>
-                  <span>{asset.alt}</span>
-                  <button type="button" onClick={() => moveGalleryAsset(asset.assetId, -1)} disabled={index === 0}>Move earlier</button>
-                  <button type="button" onClick={() => moveGalleryAsset(asset.assetId, 1)} disabled={index === selectedAssets.length - 1}>Move later</button>
-                </li>;
-              })}
-            </ol>}
-            <label>Gallery layout<select value={galleryLayout} onChange={(event) => setGalleryLayout(event.target.value)}><option value="carousel">Carousel</option><option value="grid">Grid</option></select></label>
-            <button type="button" onClick={insertGallery}>Insert selected gallery</button>
-          </>}
-          <form onSubmit={insertYoutube}>
-            <h3>YouTube embed</h3>
-            <label>YouTube URL or video ID<input name="video" required /></label>
-            <label>Start time in seconds (optional)<input name="startAt" inputMode="numeric" /></label>
-            <button type="submit">Insert YouTube video</button>
-          </form>
-        </details>}
-
+        {!locked && unused.length > 0 && <p className="staff-news__unused" role="status">
+          <strong>Uploaded but outside the article</strong> · {unused.map(asset => asset.alt).join(', ')}.
+          {' '}These images are available in this tab only. Choose + Insert, select the image and insert it before saving.
+        </p>}
         {!locked && !isStandaloneLocalDemo && <div className="staff-news__save">
           <button className="staff-news__primary-action" disabled={readOnly} type="button" onClick={() => void saveDraft()}>{localDemo ? 'Save local demo draft' : 'Save draft'}</button>
           {saveNotice?.error
@@ -549,122 +552,6 @@ export default function StaffNewsComposer({ apiBaseUrl, authBaseUrl }) {
         {draft.id && !localDemo && <PublicationControls draft={draft} locked={locked} disabled={busy || dirty || !revision} onPublish={() => void publishNow()} onPublishHistorically={publishHistorically} onSchedule={schedule} onUnpublish={() => void unpublish()} />}
       </div>
     </section>
-  );
-}
-
-/**
- * Hosts the bounded Tiptap surface and applies lifecycle lock changes to the
- * existing editor instance. Tiptap does not update `editable` from later hook
- * options, so publication transitions require the explicit effect below.
- */
-export function StaffNewsRichEditor({ assets = [], disabled, document, onChange, onReady }) {
-  const [mode, setMode] = useState('write');
-  const [linkEditor, setLinkEditor] = useState(undefined);
-  const [previewDocument, setPreviewDocument] = useState(document);
-  const editor = useEditor({
-    content: document,
-    editable: !disabled,
-    extensions: [
-      StarterKit.configure({ codeBlock: false, heading: { levels: [2, 3, 4] } }),
-      NewsImage,
-      NewsImageGallery,
-      NewsYoutube
-    ],
-    immediatelyRender: false,
-    onUpdate: ({ editor: nextEditor }) => {
-      const nextDocument = nextEditor.getJSON();
-      setPreviewDocument(nextDocument);
-      onChange(nextDocument);
-    }
-  });
-
-  useEffect(() => {
-    onReady(editor);
-    return () => onReady(null);
-  }, [editor, onReady]);
-
-  useEffect(() => {
-    editor?.setEditable(!disabled, false);
-  }, [disabled, editor]);
-
-  function chooseTextStyle(event) {
-    const value = event.target.value;
-    const chain = editor.chain().focus();
-    if (value === 'paragraph') chain.setParagraph().run();
-    else chain.toggleHeading({ level: Number(value) }).run();
-  }
-
-  function openLinkEditor() {
-    setLinkEditor({ error: '', href: editor.getAttributes('link').href ?? '' });
-  }
-
-  function saveLink(event) {
-    event.preventDefault();
-    const href = linkEditor.href.trim();
-    if (!isApprovedEditorLink(href)) {
-      setLinkEditor((current) => ({ ...current, error: 'Use an HTTP(S), mailto, or site-relative link.' }));
-      return;
-    }
-    editor.chain().focus().extendMarkRange('link').setLink({ href }).run();
-    setLinkEditor(undefined);
-  }
-
-  function removeLink() {
-    editor.chain().focus().extendMarkRange('link').unsetLink().run();
-    setLinkEditor(undefined);
-  }
-
-  if (!editor) return <p>Loading the editor…</p>;
-  return (
-    <div className="staff-news-editor">
-      <div className="staff-news-editor__mode-tabs" role="tablist" aria-label="Article view">
-        <button aria-selected={mode === 'write'} onClick={() => setMode('write')} role="tab" type="button">Write</button>
-        <button aria-selected={mode === 'preview'} onClick={() => setMode('preview')} role="tab" type="button">Preview</button>
-      </div>
-      {mode === 'write' && <>
-        <div className="staff-news-editor__toolbar" aria-label="Article formatting" role="toolbar">
-          <div aria-label="History" className="staff-news-editor__toolbar-group" role="group">
-            <button disabled={disabled || !editor.can().undo()} onClick={() => editor.chain().focus().undo().run()} type="button">Undo</button>
-            <button disabled={disabled || !editor.can().redo()} onClick={() => editor.chain().focus().redo().run()} type="button">Redo</button>
-          </div>
-          <div aria-label="Text style" className="staff-news-editor__toolbar-group" role="group">
-            <label>Text style
-              <select disabled={disabled} onChange={chooseTextStyle} value={editor.isActive('heading', { level: 2 }) ? '2' : editor.isActive('heading', { level: 3 }) ? '3' : editor.isActive('heading', { level: 4 }) ? '4' : 'paragraph'}>
-                <option value="paragraph">Paragraph</option>
-                <option value="2">Heading 2</option>
-                <option value="3">Heading 3</option>
-                <option value="4">Heading 4</option>
-              </select>
-            </label>
-          </div>
-          <div aria-label="Text formatting" className="staff-news-editor__toolbar-group" role="group">
-            <button aria-pressed={editor.isActive('bold')} disabled={disabled} onClick={() => editor.chain().focus().toggleBold().run()} type="button">Bold</button>
-            <button aria-pressed={editor.isActive('italic')} disabled={disabled} onClick={() => editor.chain().focus().toggleItalic().run()} type="button">Italic</button>
-            <button aria-pressed={editor.isActive('strike')} disabled={disabled} onClick={() => editor.chain().focus().toggleStrike().run()} type="button">Strike</button>
-            <button aria-pressed={editor.isActive('code')} disabled={disabled} onClick={() => editor.chain().focus().toggleCode().run()} type="button">Code</button>
-          </div>
-          <div aria-label="Blocks" className="staff-news-editor__toolbar-group" role="group">
-            <button aria-pressed={editor.isActive('bulletList')} disabled={disabled} onClick={() => editor.chain().focus().toggleBulletList().run()} type="button">Bullets</button>
-            <button aria-pressed={editor.isActive('orderedList')} disabled={disabled} onClick={() => editor.chain().focus().toggleOrderedList().run()} type="button">Numbered list</button>
-            <button aria-pressed={editor.isActive('blockquote')} disabled={disabled} onClick={() => editor.chain().focus().toggleBlockquote().run()} type="button">Quote</button>
-            <button disabled={disabled} onClick={() => editor.chain().focus().setHorizontalRule().run()} type="button">Divider</button>
-          </div>
-          <div aria-label="Links" className="staff-news-editor__toolbar-group" role="group">
-            <button aria-pressed={editor.isActive('link')} disabled={disabled} onClick={openLinkEditor} type="button">Link</button>
-            <button disabled={disabled || !editor.isActive('link')} onClick={removeLink} type="button">Remove link</button>
-          </div>
-        </div>
-        {linkEditor !== undefined && <form className="staff-news-editor__link-editor" onSubmit={saveLink}>
-          <label>Link destination<input autoFocus onChange={(event) => setLinkEditor((current) => ({ ...current, href: event.target.value }))} placeholder="https://example.com or /projects/" type="text" value={linkEditor.href} /></label>
-          {linkEditor.error && <p role="alert">{linkEditor.error}</p>}
-          <button type="submit">Save link</button>
-          <button onClick={removeLink} type="button">Remove link</button>
-          <button onClick={() => setLinkEditor(undefined)} type="button">Cancel</button>
-        </form>}
-        <EditorContent editor={editor} />
-      </>}
-      {mode === 'preview' && <StaffNewsDocumentPreview assets={assets} document={previewDocument} />}
-    </div>
   );
 }
 
@@ -729,14 +616,6 @@ function splitTags(value) {
   return value.split(/[\s,]+/).map((tag) => tag.trim()).filter(Boolean);
 }
 
-function assetToImageAttrs(asset) {
-  return {
-    ...(asset.caption === undefined ? {} : { caption: asset.caption }),
-    alt: asset.alt,
-    assetId: asset.assetId
-  };
-}
-
 function readYoutubeVideoId(value) {
   if (/^[A-Za-z0-9_-]{11}$/.test(value)) return value;
   try {
@@ -762,15 +641,6 @@ function readOptionalLocalTime(value) {
   return value === '' ? '' : localTimeToIso(value);
 }
 
-function isApprovedEditorLink(value) {
-  try {
-    const url = new URL(value, 'https://bigfootds.com');
-    return url.protocol === 'http:' || url.protocol === 'https:' || url.protocol === 'mailto:';
-  } catch {
-    return false;
-  }
-}
-
 /**
  * Allows the browser-only content fixture only in a Vite development server.
  * Vitest uses the `test` mode rather than setting `DEV`, so it is included to
@@ -794,6 +664,6 @@ function statusForError(error) {
 }
 
 function isSignInRejection(error) {
-  return (error instanceof BrowserAuthSessionError && ['rejected', 'verification-required'].includes(error.kind))
+  return (error instanceof BrowserAuthSessionError && ['rejected', 'stale', 'verification-required'].includes(error.kind))
     || (error instanceof EditorialNewsApiError && error.kind === 'rejected');
 }

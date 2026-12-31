@@ -6,6 +6,7 @@ import StaffNewsDashboard from '../src/components/StaffNewsDashboard.jsx';
 import { StaffNewsDocumentPreview } from '../src/components/StaffNewsDocumentPreview.jsx';
 import { BROWSER_AUTH_SESSION_STORAGE_KEY } from '../src/lib/browser-auth-session.mjs';
 import { createLocalNewsEditorDemo, createLocalNewsEditorDemoAssets } from '../src/lib/news-editor-local-demo.mjs';
+import { createRichNewsDocumentFromTiptap, createTiptapNewsDocument } from '../src/lib/news-editor-document.mjs';
 
 const authBaseUrl = 'https://auth.bigfootds.dev';
 const newsBaseUrl = 'https://news.bigfootds.dev';
@@ -117,8 +118,8 @@ test('previews, saves and reloads an empty heading as a paragraph in the real ed
   }));
   const { container, unmount } = render(<StaffNewsComposer apiBaseUrl={newsBaseUrl} authBaseUrl={authBaseUrl} />);
   await screen.findByRole('heading', { name: 'Edit News record' });
+  await waitFor(() => expect(container.querySelector('.tiptap p')?.textContent).toBe('Safe staff content.'));
   const editor = container.querySelector('.tiptap');
-  await waitFor(() => expect(editor?.querySelector('p')?.textContent).toBe('Safe staff content.'));
   editor.focus();
   const range = document.createRange();
   range.selectNodeContents(editor.querySelector('p').firstChild);
@@ -260,7 +261,7 @@ test.each([[409, 'revision_conflict', 'Copy your edits'], [409, 'translation_rev
   finish(Response.json({ error: { code, detail: 'private diagnostics' } }, { status }));
   const alert = await screen.findByRole('alert');
   expect(alert.parentElement).toBe(save.parentElement);
-  expect(document.activeElement).toBe(alert);
+  await waitFor(() => expect(document.activeElement).toBe(alert));
   expect(alert.textContent).toContain(message);
   expect(container.textContent).not.toContain('private diagnostics');
   expect(title.value).toBe('My unsaved changes');
@@ -304,8 +305,8 @@ test('reports unsupported editor formatting without calling it a service outage'
   vi.stubGlobal('fetch', fetch);
   const { container } = render(<StaffNewsComposer apiBaseUrl={newsBaseUrl} authBaseUrl={authBaseUrl} />);
   await screen.findByRole('heading', { name: 'Edit News record' });
+  await waitFor(() => expect(container.querySelector('.tiptap p')?.textContent).toBe('Safe staff content.'));
   const editor = container.querySelector('.tiptap');
-  await waitFor(() => expect(editor?.querySelector('p')?.textContent).toBe('Safe staff content.'));
   editor.focus();
   const range = document.createRange();
   range.selectNodeContents(editor.querySelector('p').firstChild);
@@ -318,7 +319,7 @@ test('reports unsupported editor formatting without calling it a service outage'
   await waitFor(() => expect(editor.querySelector('br:not(.ProseMirror-trailingBreak)')).toBeTruthy());
   fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
   await screen.findByText('Check the article content for unsupported formatting before saving.');
-  expect(document.activeElement).toBe(screen.getByRole('alert'));
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('alert')));
   expect(fetch.mock.calls.filter(([, init]) => init?.method === 'PUT')).toHaveLength(0);
 });
 
@@ -367,7 +368,7 @@ test('loads the standalone local demonstration without a staff session or networ
   expect(fetch).not.toHaveBeenCalled();
 });
 
-test.each(['capability-failure', 'image-failure', 'success', 'late-completion'])('handles private preview %s without forwarding credentials or retaining capabilities', async (mode) => {
+test.each(['capability-failure', 'capability-denied', 'upload-rejected', 'image-failure', 'success', 'late-completion'])('handles private preview %s without forwarding credentials or retaining capabilities', async (mode) => {
   const postId = '0123456789abcdef01234567';
   const assetId = 'nma_0123456789abcdef0123456789abcdef';
   const storageReadUrl = 'https://storage.googleapis.com/news-test/verified?X-Goog-Signature=fixture-only';
@@ -408,13 +409,15 @@ test.each(['capability-failure', 'image-failure', 'success', 'late-completion'])
   vi.stubGlobal('fetch', vi.fn(async (input, init) => {
     const url = new URL(input);
     calls.push({ init, url });
+    if (mode === 'upload-rejected' && url.origin === authBaseUrl && calls.length > 2) return new Response(null, { status: 401 });
     if (url.origin === authBaseUrl) return json({ accessToken: 'access.renewed', refreshToken: 'refresh.current' });
+
     if (url.pathname.endsWith(`/news/${postId}/versioned`)) {
       if (init.method === 'PUT') {
         savedDraft = JSON.parse(init.body).post;
-        return json({ revision: nextRevision, result: { ...draftPost(postId), content: savedDraft.content.map(entry => ({ ...entry, body: 'Website overhaul preview' })) } });
+        return json({ result: { ...draftPost(postId), content: savedDraft.content.map(entry => ({ ...entry, body: 'Safe staff content.' })) }, revision });
       }
-      return json({ revision, result: draftPost(postId) });
+      return json({ result: draftPost(postId), revision: 'legacy' });
     }
     if (url.pathname.endsWith('/upload-intents')) return json({
       result: {
@@ -428,6 +431,7 @@ test.each(['capability-failure', 'image-failure', 'success', 'late-completion'])
       result: { assetId, byteLength: 42, contentType: 'image/png', dimensions: { height: 180, width: 320 }, status: 'ready' }
     });
     if (url.pathname.endsWith(`/${assetId}/preview-capability`)) {
+      if (mode === 'capability-denied') return new Response(null, { status: 403 });
       if (mode === 'capability-failure') throw new Error('private preview transport failure');
       return json({ result: { url: storageReadUrl } });
     }
@@ -442,8 +446,15 @@ test.each(['capability-failure', 'image-failure', 'success', 'late-completion'])
   const { unmount } = render(<StaffNewsComposer apiBaseUrl={newsBaseUrl} authBaseUrl={authBaseUrl} />);
 
   await screen.findByRole('heading', { name: 'Edit News record' });
+  fireEvent.click(await screen.findByRole('button', { name: '+ Insert' }));
   fireEvent.submit(screen.getByRole('button', { name: 'Upload and verify image' }).closest('form'));
 
+  if (mode === 'upload-rejected') {
+    await screen.findByText('Your staff sign-in has ended. Please sign in again.');
+    expect(screen.queryByLabelText('Title')).toBeNull();
+    expect(calls.some(({ url }) => url.pathname.endsWith('/upload-intents'))).toBe(false);
+    return;
+  }
   if (mode === 'late-completion') {
     await waitFor(() => expect(calls.some(({ url }) => url.href === storageReadUrl)).toBe(true));
     unmount();
@@ -451,17 +462,23 @@ test.each(['capability-failure', 'image-failure', 'success', 'late-completion'])
     await waitFor(() => expect(revokeObjectURL).toHaveBeenCalledWith('blob:private-news-preview'));
   } else if (mode === 'success') {
     expect((await screen.findByRole('img', { name: 'Website overhaul preview' })).getAttribute('src')).toBe('blob:private-news-preview');
+    expect(screen.getByText(/will use the default/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByText('Uploaded but outside the article')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '+ Insert' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Website overhaul preview' }));
     fireEvent.click(screen.getByRole('button', { name: 'Insert image' }));
+    expect(screen.queryByText('Uploaded but outside the article')).toBeNull();
+    expect(screen.getByRole('region', { name: 'Article cover' }).querySelector('img').src).toBe('blob:private-news-preview');
     fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
-    await waitFor(() => expect(savedDraft).toBeDefined());
+    await screen.findByText('Draft saved.');
     expect(JSON.stringify(savedDraft)).toContain(assetId);
     expect(JSON.stringify(savedDraft)).not.toContain('X-Goog-Signature');
     expect(JSON.stringify(savedDraft)).not.toContain('blob:');
     unmount();
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:private-news-preview');
   } else {
-    await screen.findByText('Image verified. Its temporary preview could not be loaded, but it can still be inserted into the article or selected for a gallery.');
-    expect(screen.getByText('Temporary image preview unavailable.')).toBeTruthy();
+    await screen.findByText(/Temporary image preview unavailable/);
     expect(screen.getByRole('button', { name: 'Insert image' })).toBeTruthy();
     expect(createObjectURL).not.toHaveBeenCalled();
   }
@@ -584,4 +601,164 @@ test.each([['dashboard', StaffNewsDashboard], ['editor', StaffNewsComposer]])('o
   expect(window.localStorage.getItem(BROWSER_AUTH_SESSION_STORAGE_KEY)).toBeNull();
   expect(document.body.textContent).not.toContain('private staff detail');
   expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+
+test('inserts at the saved cursor, edits a carousel, reorders its images and moves or removes the block', async () => {
+  const assets = createLocalNewsEditorDemoAssets();
+  const initial = {
+    type: 'doc',
+    content: ['One', 'Two'].map(text => ({ type: 'paragraph', content: [{ type: 'text', text }] }))
+  };
+  let editor;
+  const { container } = render(<StaffNewsRichEditor document={initial} assets={assets}
+    disabled={false} onChange={() => {}} onReady={instance => { editor = instance; }} />);
+  const click = name => fireEvent.click(screen.getByRole('button', { name }));
+  await screen.findByRole('toolbar');
+  act(() => { editor.commands.setTextSelection(4); });
+  fireEvent.keyDown(container.querySelector('.tiptap'), { key: 'i', ctrlKey: true, altKey: true });
+  click('Carousel');
+  click(assets[0].alt);
+  expect(screen.getByRole('button', { name: 'Insert carousel' }).disabled).toBe(true);
+  click(assets[1].alt);
+  fireEvent.change(screen.getByLabelText('Alt text 1'), { target: { value: 'New alt' } });
+  click('Move down');
+  click('Insert carousel');
+  await screen.findByRole('button', { name: 'Edit carousel with 2 images' });
+  const document = editor.getJSON();
+  expect(document.content.map(node => node.type)).toEqual(['paragraph', 'imageGallery', 'paragraph']);
+  const serialized = createRichNewsDocumentFromTiptap(document);
+  expect(JSON.stringify(serialized)).not.toContain(assets[0].previewUrl);
+  expect(createTiptapNewsDocument(serialized).content[1].content.map(item => item.attrs.alt))
+    .toEqual([assets[1].alt, 'New alt']);
+  click('Edit carousel with 2 images');
+  click('Gallery');
+  click('Apply changes');
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit grid with 2 images' }));
+  fireEvent.change(screen.getByLabelText('Caption 1'), { target: { value: 'Updated caption' } });
+  click('Move block earlier');
+  expect(editor.getJSON().content[0].content[0].attrs.caption).toBe('Updated caption');
+  expect(editor.getJSON().content[0].type).toBe('imageGallery');
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit grid with 2 images' }));
+  click('Remove block');
+  expect(editor.getJSON()).toEqual(initial);
+  click('+ Insert');
+  click(assets[1].alt);
+  click('Cancel');
+  expect(editor.getJSON()).toEqual(initial);
+});
+
+test.each(['save', 'automatic preview', 'stale login', 'verification required'])(
+  'clears drafts and revokes earlier blobs on %s without a storage event', async mode => {
+    const post = draftPost('0123456789abcdef01234567');
+    const images = createLocalNewsEditorDemoAssets().slice(0, mode === 'automatic preview' ? 3 : 1);
+    post.content[0].document = createRichNewsDocumentFromTiptap({
+      type: 'doc',
+      content: images.map(({ assetId, alt }) => ({ type: 'image', attrs: { assetId, alt } }))
+    });
+    window.history.replaceState({}, '', '/admin/news/editor/?id=' + post.id);
+    window.localStorage.setItem(BROWSER_AUTH_SESSION_STORAGE_KEY, JSON.stringify({
+      accessToken: 'access.initial', refreshToken: 'refresh.current'
+    }));
+    const revoke = vi.fn();
+    vi.stubGlobal('URL', class extends URL {
+      static createObjectURL = () => 'blob:private-preview';
+      static revokeObjectURL = revoke;
+    });
+    let verifications = 0;
+    const requests = [];
+    vi.stubGlobal('fetch', vi.fn(async (input, init) => {
+      const url = new URL(input);
+      if (url.origin === authBaseUrl) {
+        if (++verifications <= 2) return json({ accessToken: 'access.renewed' });
+        return mode === 'verification required'
+          ? new Response(JSON.stringify({ code: 'email_verification_required' }), { status: 403 })
+          : new Response(null, { status: 401 });
+      }
+      requests.push(init.method);
+
+      if (url.pathname.endsWith('/preview-capability')) {
+        return json({ result: { url: 'https://storage.googleapis.com/news-test/verified?X-Goog-Signature=fixture' } });
+      }
+      if (url.origin === 'https://storage.googleapis.com') {
+        return new Response(new Uint8Array([1]), { headers: { 'content-type': 'image/png' } });
+      }
+      return json({ result: post, ...(url.pathname.endsWith('/versioned') ? { revision: 'legacy' } : {}) });
+    }));
+
+    render(<StaffNewsComposer apiBaseUrl={newsBaseUrl} authBaseUrl={authBaseUrl} />);
+    if (mode !== 'automatic preview') {
+      await waitFor(() => expect(document.querySelector('img[src="blob:private-preview"]')).toBeTruthy());
+      if (mode === 'stale login') window.localStorage.clear();
+      fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
+    }
+    await screen.findByText(mode === 'verification required'
+      ? 'Verify your email before continuing.' : 'Your staff sign-in has ended. Please sign in again.');
+    expect(revoke).toHaveBeenCalledWith('blob:private-preview');
+    expect(requests).toEqual(['GET', 'GET', 'GET']);
+    expect(verifications).toBe(mode === 'stale login' ? 2 : 3);
+    expect(window.localStorage.getItem(BROWSER_AUTH_SESSION_STORAGE_KEY)).toBeNull();
+    expect(screen.queryByLabelText('Title')).toBeNull();
+    expect(screen.queryByRole('img')).toBeNull();
+    expect(document.body.textContent).not.toContain(images[0].alt);
+  }
+);
+
+
+test('the picker validates video timing and saves just the YouTube ID and start time', async () => {
+  const post = draftPost('0123456789abcdef01234567');
+  let submitted;
+  const { save } = await openComposer(post.id, (method, _path, body) => {
+    if (method === 'PUT') {
+      submitted = body.post.content[0].document;
+      post.content[0].document = submitted;
+    }
+    return json({ result: post, revision: submitted ? nextRevision : revision });
+  });
+  const click = name => fireEvent.click(screen.getByRole('button', { name }));
+  click('+ Insert');
+  click('YouTube');
+  fireEvent.change(screen.getByLabelText('YouTube URL or video ID'), { target: { value: 'https://youtu.be/M7lc1UVf-VE' } });
+  const start = screen.getByLabelText(/Start time in seconds/);
+  fireEvent.change(start, { target: { value: '86401' } });
+  click('Insert YouTube video');
+  expect(screen.getByText(/Use a YouTube URL/)).toBeTruthy();
+  fireEvent.change(start, { target: { value: '45' } });
+  click('Insert YouTube video');
+  fireEvent.click(save);
+  await screen.findByText('Draft saved.');
+  expect(submitted.content).toContainEqual({ type: 'youtube', attrs: { videoId: 'M7lc1UVf-VE', startAt: 45 } });
+});
+
+test('the cover follows the first image of the current language, including gallery reordering and removal', async () => {
+  const post = draftPost('0123456789abcdef01234567');
+  const [first, second, third] = createLocalNewsEditorDemoAssets().map(({ assetId, alt }) => ({
+    type: 'image', attrs: { assetId, alt }
+  }));
+  post.content[0].document = createRichNewsDocumentFromTiptap({
+    type: 'doc', content: [
+      { type: 'paragraph', content: [{ type: 'text', text: 'Introduction' }] },
+      { type: 'imageGallery', attrs: { layout: 'grid' }, content: [first, second] },
+      third
+    ]
+  });
+  post.content.push({ ...draftPost(post.id).content[0], locale: 'ja-JP' });
+  const { container } = await openComposer(post.id, (_, path) => path.endsWith('/preview-capability')
+    ? new Response(null, { status: 503 })
+    : json({ result: post, revision }));
+  const cover = () => container.querySelector('.staff-news-cover strong').textContent;
+  const click = async name => fireEvent.click(await screen.findByRole('button', { name }));
+  expect(cover()).toBe(first.attrs.alt);
+  await click('Edit grid with 2 images');
+  await click('Move down');
+  await click('Apply changes');
+  expect(cover()).toBe(second.attrs.alt);
+  await click('Edit grid with 2 images');
+  await click('Remove block');
+  expect(cover()).toBe(third.attrs.alt);
+  fireEvent.change(screen.getByLabelText('Editing locale'), { target: { value: 'ja-JP' } });
+  expect(screen.getByText(/will use the default/)).toBeTruthy();
+  expect(screen.getByAltText('Default BigfootDS artwork').getAttribute('src')).toBe('/OpenGraphFallback.png');
+  fireEvent.change(screen.getByLabelText('Editing locale'), { target: { value: 'en-AU' } });
+  expect(cover()).toBe(third.attrs.alt);
 });

@@ -16,6 +16,7 @@ import {
   readEditorialNewsList,
   readEditorialNewsPost,
   readEditorialNewsPostResponse,
+  readVersionedEditorialNewsPostResponse,
   readPublicEditorialNewsBaseUrl
 } from '../src/lib/editorial-news-api.mjs';
 
@@ -52,6 +53,40 @@ test('requires a bare public MS-News origin and uses the documented direct-clien
   });
   assert.equal(create.url.href, 'https://news.bigfootds.dev/api/v1/editorial/news');
   assert.equal(create.init.method, 'POST');
+});
+
+test('allows only guarded changes to an existing News record', () => {
+  const request = (operation, body) => createEditorialNewsPostRequest({ apiBaseUrl, id: postId, operation, session, body });
+  const post = validPostInput();
+  const path = '/api/v1/editorial/news/' + postId + '/versioned';
+  assert.equal(request('read').url.pathname, path);
+  const update = request('save', { revision: 'legacy', post });
+  assert.equal(update.url.pathname, path);
+  assert.equal(update.init.method, 'PUT');
+  assert.deepEqual(JSON.parse(update.init.body), { revision: 'legacy', post });
+  for (const operation of ['publish', 'schedule', 'unpublish']) {
+    const body = operation === 'schedule'
+      ? { revision: 'legacy', publishAt: '2032-01-01T00:00:00.000Z', unpublishAt: null }
+      : { revision: 'legacy' };
+    assert.equal(request(operation, body).url.pathname, path + '/' + operation);
+    assert.throws(() => request(operation), isValidationError);
+  }
+  assert.throws(() => request('save', post), isValidationError);
+  assert.throws(() => request('save', { revision: 'guess', post }), isValidationError);
+});
+
+test('requires the exact post and a server-issued revision before accepting a versioned read or save', async () => {
+  const post = validPostInput();
+  const result = { ...post, id: postId, status: 'draft', publishAt: '2026-09-12T04:00:00.000Z',
+    updatedAt: '2026-09-12T04:00:00.000Z', unpublishAt: null,
+    content: [{ ...post.content[0], body: 'A safe document.' }] };
+  const read = value => readVersionedEditorialNewsPostResponse(Response.json(value), postId);
+  const revision = '524bcdb0-ba2f-4432-baa4-9db80a104311';
+  assert.deepEqual(await read({ result, revision }), { post: result, revision });
+  for (const value of [{ result }, { result, revision: 1 }, { result, revision: 'bad' },
+    { result: { ...result, id: 'aaaaaaaaaaaaaaaaaaaaaaaa' }, revision }, { result, revision, audit: {} }]) {
+    await assert.rejects(read(value), isInvalidResponseError);
+  }
 });
 
 test('serialises only validated editor fields and a strict UTC schedule', () => {

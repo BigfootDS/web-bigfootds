@@ -112,6 +112,27 @@
 	margin: 0;
 }
 
+.staff-news__save {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 0.75rem;
+}
+
+.staff-news__save-error {
+	flex: 1 1 22rem;
+	padding: 0.75rem 1rem;
+	border-left: 0.3rem solid #ff926b;
+	border-radius: 0.35rem;
+	background: #461c1b;
+	color: #fff4ee;
+	scroll-margin-block: 5rem;
+}
+
+.staff-news__save-error p {
+	margin: 0.25rem 0 0;
+}
+
 .staff-news__content > legend {
 	padding: 0;
 	font-size: 1.2rem;

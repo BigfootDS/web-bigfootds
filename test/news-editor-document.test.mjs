@@ -75,11 +75,28 @@ test('preserves empty editor paragraphs as service-valid blank blocks, including
   assert.equal(input.content[1].content, undefined);
 });
 
-test('rejects malformed paragraph content and empty unsupported headings', () => {
+test('keeps blank headings as paragraph spacing without changing adjacent headings or the editor', () => {
+  const heading = { type: 'heading', attrs: { level: 2 } };
+  const named = { ...heading, content: [{ type: 'text', text: 'Other works' }] };
+  const content = [heading, { ...heading, attrs: { level: 3 }, content: [] },
+    { ...heading, attrs: { level: 4 }, content: [{ type: 'text', text: '  ' }] }, named];
+  const blank = { type: 'paragraph', content: [{ type: 'text', text: ' ' }] };
+  const result = createRichNewsDocumentFromTiptap({ type: 'doc', content });
+  assert.deepEqual(result.content, [blank, blank, blank, named]);
+  assert.equal(heading.type, 'heading');
+  assert.deepEqual(createRichNewsDocumentFromTiptap(createTiptapNewsDocument(result)), result);
+});
+
+test('rejects malformed paragraphs, invalid heading levels and unsupported inline nodes even on blank lines', () => {
   for (const content of [null, 'text', 42, [{ type: 'hardBreak' }]]) {
     assert.throws(() => createRichNewsDocumentFromTiptap({ type: 'doc', content: [{ type: 'paragraph', content }] }));
   }
-  assert.throws(() => createRichNewsDocumentFromTiptap({
-    type: 'doc', content: [{ type: 'heading', attrs: { level: 2 } }]
-  }));
+  for (const attrs of [{ level: 1 }, { level: 5 }]) {
+    assert.throws(() => createRichNewsDocumentFromTiptap({ type: 'doc', content: [{ type: 'heading', attrs }] }));
+  }
+  for (const content of [null, 'text', [{ type: 'hardBreak' }], [{ type: 'text', text: ' ', marks: [{ type: 'bad' }] }]]) {
+    assert.throws(() => createRichNewsDocumentFromTiptap({
+      type: 'doc', content: [{ type: 'heading', attrs: { level: 2 }, content }]
+    }));
+  }
 });

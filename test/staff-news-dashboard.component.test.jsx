@@ -9,6 +9,8 @@ import { createLocalNewsEditorDemo, createLocalNewsEditorDemoAssets } from '../s
 
 const authBaseUrl = 'https://auth.bigfootds.dev';
 const newsBaseUrl = 'https://news.bigfootds.dev';
+const revision = 'c1111111-1111-4111-a111-111111111111';
+const nextRevision = 'c2222222-2222-4222-a222-222222222222';
 
 test('renews once after a rejected staff list request without embedding editorial data in the page', async () => {
   window.localStorage.setItem(BROWSER_AUTH_SESSION_STORAGE_KEY, JSON.stringify({
@@ -92,7 +94,7 @@ test('updates the existing Tiptap instance when publication changes editability'
   await waitFor(() => expect(container.querySelector('.tiptap')?.getAttribute('contenteditable')).toBe('true'));
 });
 
-test('saves a real editor document with a trailing empty paragraph', async () => {
+test('previews, saves and reloads an empty heading as a paragraph in the real editor', async () => {
   const postId = '0123456789abcdef01234567';
   window.history.replaceState({}, '', `/admin/news/editor/?id=${postId}&locale=en-AU`);
   window.localStorage.setItem(BROWSER_AUTH_SESSION_STORAGE_KEY, JSON.stringify({
@@ -102,12 +104,12 @@ test('saves a real editor document with a trailing empty paragraph', async () =>
   vi.stubGlobal('fetch', vi.fn(async (input, init) => {
     const url = new URL(input);
     if (url.origin === authBaseUrl) return json({ accessToken: 'access.renewed', refreshToken: 'refresh.current' });
-    if (url.pathname.endsWith(`/news/${postId}`)) {
+    if (url.pathname.endsWith(`/news/${postId}/versioned`)) {
       if (init.method === 'PUT') {
-        savedDraft = JSON.parse(init.body);
-        return json({ result: { ...draftPost(postId), content: savedDraft.content.map((entry) => ({ ...entry, body: 'Safe staff content.' })) } });
+        savedDraft = JSON.parse(init.body).post;
+        return json({ revision, result: { ...draftPost(postId), content: savedDraft.content.map((entry) => ({ ...entry, body: 'Safe staff content.' })) } });
       }
-      return json({ result: savedDraft === undefined ? draftPost(postId) : {
+      return json({ revision: savedDraft ? revision : 'legacy', result: savedDraft === undefined ? draftPost(postId) : {
         ...draftPost(postId), content: savedDraft.content.map((entry) => ({ ...entry, body: 'Safe staff content.' }))
       } });
     }
@@ -128,22 +130,144 @@ test('saves a real editor document with a trailing empty paragraph', async () =>
   fireEvent.keyDown(editor, { key: 'Enter', code: 'Enter', keyCode: 13 });
   await waitFor(() => expect(editor.querySelectorAll('p')).toHaveLength(2));
   expect(editor.querySelectorAll('p')[1].textContent).toBe('');
+  fireEvent.change(screen.getByRole('combobox', { name: 'Text style' }), { target: { value: '2' } });
+  await waitFor(() => expect(editor.querySelector('h2')?.textContent).toBe(''));
+  fireEvent.click(screen.getByRole('tab', { name: 'Preview' }));
+  // Tiptap adds its own trailing paragraph after the heading.
+  expect(screen.getByRole('article', { name: 'Article preview' }).querySelectorAll('p')).toHaveLength(3);
   fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
   await screen.findByText('Draft saved.');
   expect(savedDraft.content[0].document.content).toEqual([
     { type: 'paragraph', content: [{ type: 'text', text: 'Safe staff content.' }] },
+    { type: 'paragraph', content: [{ type: 'text', text: ' ' }] },
     { type: 'paragraph', content: [{ type: 'text', text: ' ' }] }
   ]);
   unmount();
   const reloaded = render(<StaffNewsComposer apiBaseUrl={newsBaseUrl} authBaseUrl={authBaseUrl} />);
   await screen.findByRole('heading', { name: 'Edit News record' });
-  await waitFor(() => expect(reloaded.container.querySelectorAll('.tiptap p')).toHaveLength(2));
+  await waitFor(() => expect(reloaded.container.querySelectorAll('.tiptap p')).toHaveLength(3));
   expect(reloaded.container.querySelectorAll('.tiptap p')[1].textContent.trim()).toBe('');
   fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
   await waitFor(() => expect(fetch.mock.calls.filter(([, init]) => init?.method === 'PUT')).toHaveLength(2));
+  expect(fetch.mock.calls.filter(([, init]) => init?.method === 'PUT').map(([, init]) => JSON.parse(init.body).revision)).toEqual(['legacy', revision]);
   expect(savedDraft.content[0].document.content[1]).toEqual({
     type: 'paragraph', content: [{ type: 'text', text: ' ' }]
   });
+});
+
+/** Exercise the composer with real user input and a separate, observable News transport. */
+async function openComposer(id, handleNews) {
+  window.history.replaceState({}, '', '/admin/news/editor/' + (id ? '?id=' + id : '?locale=en-AU'));
+  window.localStorage.setItem(BROWSER_AUTH_SESSION_STORAGE_KEY, JSON.stringify({
+    accessToken: 'access.initial', refreshToken: 'refresh.current'
+  }));
+  vi.stubGlobal('fetch', vi.fn(async (input, init) => {
+    const url = new URL(input);
+    if (url.origin === authBaseUrl) return json({ accessToken: 'access.renewed', refreshToken: 'refresh.current' });
+    return handleNews(init.method, url.pathname, init.body && JSON.parse(init.body));
+  }));
+  const { container } = render(<StaffNewsComposer apiBaseUrl={newsBaseUrl} authBaseUrl={authBaseUrl} />);
+  const title = await screen.findByLabelText('Title');
+  const save = screen.getByRole('button', { name: 'Save draft' });
+  await waitFor(() => expect(container.querySelector('.tiptap p')).toBeTruthy());
+  if (!id) {
+    fireEvent.change(title, { target: { value: 'New article' } });
+    fireEvent.change(screen.getByLabelText('Summary'), { target: { value: 'Summary' } });
+    await act(async () => { container.querySelector('.tiptap p').textContent = 'Article body'; });
+  }
+  return { title, save, container };
+}
+
+test('only offers removal for unsaved locales because versioned saves retain stored translations', async () => {
+  const post = draftPost('0123456789abcdef01234567');
+  post.content.push({ ...post.content[0], locale: 'fr-FR' });
+  await openComposer(post.id, () => json({ result: post, revision }));
+  fireEvent.change(screen.getByLabelText('Editing locale'), { target: { value: 'fr-FR' } });
+  expect(screen.queryByRole('button', { name: 'Remove locale' })).toBeNull();
+  fireEvent.change(screen.getByLabelText('Add locale'), { target: { value: 'ja-JP' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Add translation' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Remove locale' }));
+  expect(Array.from(screen.getByLabelText('Editing locale').options, option => option.value)).toEqual(['en-AU', 'fr-FR']);
+});
+
+test('creates once, reads back the revision and advances it on each successive save and publication', async () => {
+  const id = '0123456789abcdef01234567';
+  const calls = [];
+  let post;
+  const { title, save } = await openComposer(null, (method, path, body) => {
+    calls.push([method, path, body?.revision]);
+    if (method === 'POST' && path.endsWith('/news')) {
+      post = { ...draftPost(id), ...body, content: [{ ...body.content[0], body: 'Article body' }] };
+      return json({ result: post });
+    }
+    if (method === 'GET') return json({ result: post, revision: 'legacy' });
+    if (method === 'PUT') {
+      post = { ...post, ...body.post, content: [{ ...body.post.content[0], body: 'Article body' }] };
+      return json({ result: post, revision: body.revision === 'legacy' ? revision : nextRevision });
+    }
+    return json({ revision, result: { ...post, status: path.endsWith('/publish') ? 'published' : 'unpublished' } });
+  });
+  fireEvent.click(save);
+  await screen.findByText('Draft saved.');
+  expect(window.location.search).toContain('id=' + id);
+  for (const value of ['First revision', 'Second revision']) {
+    fireEvent.change(title, { target: { value } });
+    expect(screen.getByRole('button', { name: 'Publish now' }).disabled).toBe(true);
+    fireEvent.click(save);
+    await screen.findByText('Draft saved.');
+    expect(post.content[0].title).toBe(value);
+  }
+  fireEvent.click(screen.getByRole('button', { name: 'Publish now' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Unpublish News' }));
+  await screen.findByText('News was unpublished and can now be edited.');
+  const base = '/api/v1/editorial/news';
+  const record = base + '/' + id + '/versioned';
+  expect(calls).toEqual([
+    ['POST', base, undefined], ['GET', record, undefined], ['PUT', record, 'legacy'],
+    ['PUT', record, revision], ['POST', record + '/publish', nextRevision], ['POST', record + '/unpublish', revision]
+  ]);
+});
+
+test('keeps the new record ID and prevents duplicate creation when the revision read fails', async () => {
+  const id = '0123456789abcdef01234567';
+  const calls = [];
+  const { save } = await openComposer(null, method => {
+    calls.push(method);
+    return method === 'POST' ? json({ result: draftPost(id) }) : new Response(null, { status: 503 });
+  });
+  fireEvent.click(save);
+  expect((await screen.findByRole('alert')).textContent).toContain('Draft created');
+  expect(save.disabled).toBe(true);
+  expect(window.location.search).toContain('id=' + id);
+  fireEvent.click(save);
+  expect(calls).toEqual(['POST', 'GET']);
+});
+
+test.each([[409, 'revision_conflict', 'Copy your edits'], [409, 'translation_review_required', 'Translation changes'],
+  [503, 'unknown', 'not available']])('keeps unsaved edits and focuses the alert beside Save on %s %s', async (status, code, message) => {
+  const id = '0123456789abcdef01234567';
+  let finish;
+  const pending = new Promise(resolve => { finish = resolve; });
+  const calls = [];
+  const { title, save, container } = await openComposer(id, method => {
+    calls.push(method);
+    return method === 'GET' ? json({ revision, result: draftPost(id) }) : pending;
+  });
+  fireEvent.change(title, { target: { value: 'My unsaved changes' } });
+  fireEvent.click(save);
+  expect(save.disabled).toBe(true);
+  fireEvent.click(save);
+  finish(Response.json({ error: { code, detail: 'private diagnostics' } }, { status }));
+  const alert = await screen.findByRole('alert');
+  expect(alert.parentElement).toBe(save.parentElement);
+  expect(document.activeElement).toBe(alert);
+  expect(alert.textContent).toContain(message);
+  expect(container.textContent).not.toContain('private diagnostics');
+  expect(title.value).toBe('My unsaved changes');
+  expect(container.querySelector('.tiptap').textContent).toBe('Safe staff content.');
+  expect(calls).toEqual(['GET', 'PUT']);
+  expect(save.disabled).toBe(false);
+  expect(screen.getByRole('button', { name: 'Publish now' }).disabled).toBe(true);
 });
 
 test('explains a blank article before making a News request', async () => {
@@ -174,7 +298,7 @@ test('reports unsupported editor formatting without calling it a service outage'
   const fetch = vi.fn(async (input, init) => {
     const url = new URL(input);
     if (url.origin === authBaseUrl) return json({ accessToken: 'access.renewed', refreshToken: 'refresh.current' });
-    if (url.pathname.endsWith(`/news/${postId}`) && init.method === 'GET') return json({ result: draftPost(postId) });
+    if (url.pathname.endsWith(`/news/${postId}/versioned`) && init.method === 'GET') return json({ revision, result: draftPost(postId) });
     throw new Error('Unsupported editor content must not be sent to News.');
   });
   vi.stubGlobal('fetch', fetch);
@@ -194,6 +318,7 @@ test('reports unsupported editor formatting without calling it a service outage'
   await waitFor(() => expect(editor.querySelector('br:not(.ProseMirror-trailingBreak)')).toBeTruthy());
   fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
   await screen.findByText('Check the article content for unsupported formatting before saving.');
+  expect(document.activeElement).toBe(screen.getByRole('alert'));
   expect(fetch.mock.calls.filter(([, init]) => init?.method === 'PUT')).toHaveLength(0);
 });
 
@@ -284,12 +409,12 @@ test.each(['capability-failure', 'image-failure', 'success', 'late-completion'])
     const url = new URL(input);
     calls.push({ init, url });
     if (url.origin === authBaseUrl) return json({ accessToken: 'access.renewed', refreshToken: 'refresh.current' });
-    if (url.pathname.endsWith(`/news/${postId}`)) {
+    if (url.pathname.endsWith(`/news/${postId}/versioned`)) {
       if (init.method === 'PUT') {
-        savedDraft = JSON.parse(init.body);
-        return json({ result: { ...draftPost(postId), content: savedDraft.content } });
+        savedDraft = JSON.parse(init.body).post;
+        return json({ revision: nextRevision, result: { ...draftPost(postId), content: savedDraft.content.map(entry => ({ ...entry, body: 'Website overhaul preview' })) } });
       }
-      return json({ result: draftPost(postId) });
+      return json({ revision, result: draftPost(postId) });
     }
     if (url.pathname.endsWith('/upload-intents')) return json({
       result: {
@@ -356,7 +481,7 @@ test.each(['capability-failure', 'image-failure', 'success', 'late-completion'])
   expect(screen.queryByText('private storage failure')).toBeNull();
 });
 
-test('uses the normal staff schedule route to publish a legacy article at its source date', async () => {
+test('uses the versioned schedule route to publish a legacy article at its source date', async () => {
   const postId = '0123456789abcdef01234567';
   window.history.replaceState({}, '', `/admin/news/editor/?id=${postId}&locale=en-AU`);
   window.localStorage.setItem(BROWSER_AUTH_SESSION_STORAGE_KEY, JSON.stringify({
@@ -367,10 +492,10 @@ test('uses the normal staff schedule route to publish a legacy article at its so
   vi.stubGlobal('fetch', vi.fn(async (input, init) => {
     const url = new URL(input);
     if (url.origin === authBaseUrl) return json({ accessToken: 'access.renewed', refreshToken: 'refresh.current' });
-    if (url.pathname.endsWith(`/news/${postId}`)) return json({ result: draftPost(postId) });
-    if (url.pathname.endsWith('/schedule')) {
+    if (url.pathname.endsWith(`/news/${postId}/versioned`)) return json({ revision, result: draftPost(postId) });
+    if (url.pathname.endsWith('/versioned/schedule')) {
       schedules.push(JSON.parse(init.body));
-      return json({ result: { ...draftPost(postId), publishAt: '2024-12-29T12:00:00.000Z', status: 'published' } });
+      return json({ revision: nextRevision, result: { ...draftPost(postId), publishAt: '2024-12-29T12:00:00.000Z', status: 'published' } });
     }
     throw new Error(`Unexpected request ${url}`);
   }));
@@ -383,6 +508,7 @@ test('uses the normal staff schedule route to publish a legacy article at its so
 
   await screen.findByText('News was published with its historical date.');
   expect(schedules).toEqual([{
+    revision,
     publishAt: '2024-12-29T12:00:00.000Z',
     unpublishAt: null
   }]);
@@ -399,10 +525,10 @@ test('keeps ordinary scheduling future-only and reserves historical dates for mi
   vi.stubGlobal('fetch', vi.fn(async (input, init) => {
     const url = new URL(input);
     if (url.origin === authBaseUrl) return json({ accessToken: 'access.renewed', refreshToken: 'refresh.current' });
-    if (url.pathname.endsWith(`/news/${postId}`)) return json({ result: draftPost(postId) });
-    if (url.pathname.endsWith('/schedule')) {
+    if (url.pathname.endsWith(`/news/${postId}/versioned`)) return json({ revision, result: draftPost(postId) });
+    if (url.pathname.endsWith('/versioned/schedule')) {
       schedules.push(JSON.parse(init.body));
-      return json({ result: { ...draftPost(postId), publishAt: '2030-01-02T12:00:00.000Z', status: 'published' } });
+      return json({ revision: nextRevision, result: { ...draftPost(postId), publishAt: '2030-01-02T12:00:00.000Z', status: 'published' } });
     }
     throw new Error(`Unexpected request ${url}`);
   }));

@@ -111,6 +111,14 @@ The existing `PUBLIC_MS_LIVEOPSCONFIG_BASE_URL` and `PUBLIC_MS_AUTH_BASE_URL` bu
 
 ## Staff News administration
 
+Save a new article in one language first. **Save draft** creates the record, then reads its edit revision. If that read fails, the editor keeps the new ID and pauses editing. Reopen the record from News administration. Check the list before retrying a creation after a network failure.
+
+Existing articles use `GET` and `PUT /api/v1/editorial/news/:id/versioned`. Each update sends `{ revision, post }`. Publication, scheduling and unpublishing use the matching versioned commands. Save any changes before publishing. MS-News checks the revision and enforces translation review. You can remove a locale you just added here. Saved translations stay on the record. Never replace a missing revision with a guessed value or retry a conflict with a newer revision.
+
+Preview and Save treat empty headings as blank paragraphs. The save result appears beside the button. If a save fails, the alert receives focus. Keep the tab open and copy unsaved edits before comparing with a fresh copy. A failed save leaves the server's earlier version in place when MS-News rejects the edit.
+
+Run `node --test test/news-editor-document.test.mjs test/editorial-news-api.test.mjs` for formatting and request contracts. Run `npm run test:components -- test/staff-news-dashboard.component.test.jsx` for the editor, repeated saves, conflicts and publication controls.
+
 `/admin/news/` is the staff list and `/admin/news/editor/` is the WYSIWYG composer. They are deliberately not linked in the public header or News pages. Both routes are static shells, so they are not the authorisation boundary. The shell immediately verifies the token pair in browser storage with MS-Auth, then MS-News asks MS-Auth to attest the human bearer token for every list, read, edit, publication, and media request. A visitor without a current staff session receives no draft content, metadata, upload intent, or media capability.
 
 The composer uses Tiptap for normal text editing, but it serialises only the small MS-News document format. That means headings, paragraphs, lists, quotes, links, rules, verified images, ordered image galleries, and YouTube IDs are supported. Raw HTML, MDX, arbitrary iframes, arbitrary image URLs, base64 content, and browser-authored publication state are not. MS-News remains the source of truth for drafts, publication status, media readiness, and immutable staff audit history.

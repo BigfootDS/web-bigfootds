@@ -17,6 +17,7 @@ import {
   readEditorialMediaPreviewResponse,
   readEditorialMediaUploadIntentResponse,
   readEditorialNewsPostResponse,
+  readVersionedEditorialNewsPostResponse,
   sendEditorialMediaUpload
 } from '../lib/editorial-news-api.mjs';
 import { createRichNewsDocumentFromTiptap, createTiptapNewsDocument } from '../lib/news-editor-document.mjs';
@@ -40,6 +41,14 @@ export default function StaffNewsComposer({ apiBaseUrl, authBaseUrl }) {
   const [phase, setPhase] = useState('loading');
   const [selectedLocale, setSelectedLocale] = useState('en-AU');
   const [status, setStatus] = useState('Checking staff access…');
+  const [revision, setRevision] = useState();
+  const [busy, setBusy] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const [saveNotice, setSaveNotice] = useState();
+  const saveError = useRef(null);
+  useEffect(() => {
+    if (saveNotice?.error) saveError.current?.focus();
+  }, [saveNotice]);
   const { requiresVerification, verifySession } = useEmailVerificationRecovery();
   const [assets, setAssets] = useState([]);
   const [selectedAssets, setSelectedAssets] = useState([]);
@@ -95,14 +104,9 @@ export default function StaffNewsComposer({ apiBaseUrl, authBaseUrl }) {
         setStatus('Create a draft. A rich article needs a title, summary, and content before it can be saved.');
         return;
       }
-      const response = await requestWithCurrentSession((session) => createEditorialNewsPostRequest({
-        apiBaseUrl,
-        id,
-        operation: 'read',
-        session
-      }), session);
-      const post = await readEditorialNewsPostResponse(response);
+      const { post, revision } = await readVersionedDraft(id, session);
       const normalisedDraft = createEditableDraft(post);
+      setRevision(revision);
       setDraft(normalisedDraft);
       setIsLocalDemo(false);
       setIsStandaloneLocalDemo(false);
@@ -139,11 +143,26 @@ export default function StaffNewsComposer({ apiBaseUrl, authBaseUrl }) {
     }
   }
 
+  /** Use the same read after creation as when reopening a saved article. */
+  async function readVersionedDraft(id, verifiedSession) {
+    const response = await requestWithCurrentSession(session => createEditorialNewsPostRequest({
+      apiBaseUrl, id, operation: 'read', session
+    }), verifiedSession);
+    return readVersionedEditorialNewsPostResponse(response, id);
+  }
+
+  function markDirty() {
+    setDirty(true);
+    setSaveNotice(undefined);
+  }
+
   function updateDraft(update) {
+    markDirty();
     setDraft((current) => current === undefined ? current : { ...current, ...update });
   }
 
   function updateSelectedContent(update) {
+    markDirty();
     setDraft((current) => current === undefined ? current : {
       ...current,
       content: current.content.map((entry) => entry.locale === selectedLocale ? { ...entry, ...update } : entry)
@@ -157,6 +176,7 @@ export default function StaffNewsComposer({ apiBaseUrl, authBaseUrl }) {
       setStatus('Use a new locale code such as en-AU before adding another translation.');
       return;
     }
+    markDirty();
     setDraft((current) => ({
       ...current,
       content: [...current.content, { document: emptyEditorDocument, locale, summary: '', title: '' }]
@@ -167,11 +187,13 @@ export default function StaffNewsComposer({ apiBaseUrl, authBaseUrl }) {
 
   function removeSelectedLocale() {
     if (draft.content.length < 2) return;
+    markDirty();
     setDraft((current) => ({ ...current, content: current.content.filter((entry) => entry.locale !== selectedLocale) }));
     setSelectedLocale(draft.content.find((entry) => entry.locale !== selectedLocale).locale);
   }
 
   async function saveDraft() {
+    if (busy || (draft.id && !revision)) return;
     let contents;
     try {
       contents = draft.content.map((entry) => ({
@@ -179,9 +201,10 @@ export default function StaffNewsComposer({ apiBaseUrl, authBaseUrl }) {
         document: createRichNewsDocumentFromTiptap(entry.document)
       }));
     } catch {
-      setStatus('Check the article content for unsupported formatting before saving.');
+      setSaveNotice({ error: true, text: 'Check the article content for unsupported formatting before saving.' });
       return;
     }
+    let created;
     try {
       const body = createEditorialNewsPostInput({
         category: draft.category,
@@ -190,19 +213,42 @@ export default function StaffNewsComposer({ apiBaseUrl, authBaseUrl }) {
         tags: splitTags(draft.tags)
       });
       const operation = draft.id === undefined ? 'create' : 'save';
+      setBusy(true);
+      setSaveNotice({ text: 'Saving draft…' });
       const response = await requestWithCurrentSession((session) => createEditorialNewsPostRequest({
         apiBaseUrl,
-        body,
+        body: operation === 'create' ? body : { revision, post: body },
         id: draft.id ?? '',
         operation,
         session
       }));
-      const saved = await readEditorialNewsPostResponse(response);
-      replaceDraft(saved, 'Draft saved.');
+      let saved;
+      if (operation === 'create') {
+        // POST has no revision. Keep the new ID even if the follow-up GET
+        // fails, otherwise clicking Save again would create a second post.
+        created = await readEditorialNewsPostResponse(response);
+        replaceDraft(created, 'Draft created. Checking its revision…');
+        saved = await readVersionedDraft(created.id);
+        if (JSON.stringify(saved.post) !== JSON.stringify(created)) {
+          throw new EditorialNewsApiError('conflict');
+        }
+      } else {
+        saved = await readVersionedEditorialNewsPostResponse(response, draft.id);
+      }
+      setRevision(saved.revision);
+      replaceDraft(saved.post, 'News record loaded.');
+      setSaveNotice({ text: 'Draft saved.' });
     } catch (error) {
-      setStatus(error instanceof EditorialNewsApiError && error.kind === 'validation'
-        ? 'Add article text or an image with alt text, and check each locale, title, summary, and metadata before saving.'
-        : statusForError(error));
+      if (created) {
+        setStatus('Draft created.');
+        setSaveNotice({ error: true, text: 'Draft created, but its revision could not be confirmed. Reopen it from News administration before editing.' });
+      } else {
+        setSaveNotice({ error: true, text: error instanceof EditorialNewsApiError && error.kind === 'validation'
+          ? 'Add article text or an image with alt text, and check each locale, title, summary, and metadata before saving.'
+          : statusForError(error) });
+      }
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -246,6 +292,7 @@ export default function StaffNewsComposer({ apiBaseUrl, authBaseUrl }) {
   }
 
   async function runLifecycleAction(operation, body, success) {
+    if (busy || dirty || !revision) return;
     if (isLocalDemo || isLocalNewsEditorDemo(draft)) {
       setStatus('This local content demonstration is deliberately protected from publication. Create a normal News record for a real release.');
       return;
@@ -254,25 +301,32 @@ export default function StaffNewsComposer({ apiBaseUrl, authBaseUrl }) {
       setStatus('Save this draft before changing its publication state.');
       return;
     }
+    setBusy(true);
+    setSaveNotice(undefined);
     try {
       const response = await requestWithCurrentSession((session) => createEditorialNewsPostRequest({
         apiBaseUrl,
-        ...(body === undefined ? {} : { body }),
+        body: { revision, ...body },
         id: draft.id,
         operation,
         session
       }));
-      replaceDraft(await readEditorialNewsPostResponse(response), success);
+      const changed = await readVersionedEditorialNewsPostResponse(response, draft.id);
+      setRevision(changed.revision);
+      replaceDraft(changed.post, success);
     } catch (error) {
       setStatus(statusForError(error));
+    } finally {
+      setBusy(false);
     }
   }
 
   function replaceDraft(post, nextStatus) {
     const nextDraft = createEditableDraft(post);
+    setDirty(false);
     setDraft(nextDraft);
     setSelectedLocale(nextDraft.content.some((entry) => entry.locale === selectedLocale) ? selectedLocale : nextDraft.content[0].locale);
-    if (post.id && window.location.search === '') {
+    if (post.id && !draft.id) {
       window.history.replaceState({}, '', `/admin/news/editor/?id=${encodeURIComponent(post.id)}&locale=${encodeURIComponent(selectedLocale)}`);
     }
     setStatus(nextStatus);
@@ -399,6 +453,7 @@ export default function StaffNewsComposer({ apiBaseUrl, authBaseUrl }) {
 
   const content = draft.content.find((entry) => entry.locale === selectedLocale);
   const locked = draft.status === 'published' || draft.status === 'archived';
+  const readOnly = locked || busy || Boolean(draft.id && !revision);
   const localDemo = isLocalDemo || isLocalNewsEditorDemo(draft);
   return (
     <section className="staff-news" aria-labelledby="staff-news-composer-heading">
@@ -410,7 +465,7 @@ export default function StaffNewsComposer({ apiBaseUrl, authBaseUrl }) {
       </header>
 
       <div className="staff-news__workspace">
-        <details className="staff-news__settings" open>
+        <details className="staff-news__settings" open inert={busy || Boolean(draft.id && !revision)}>
           <summary>Article settings</summary>
           <fieldset className="staff-news__fieldset" disabled={locked}>
             <label>Project ID<input value={draft.projectId} onChange={(event) => updateDraft({ projectId: event.target.value })} required /></label>
@@ -419,7 +474,7 @@ export default function StaffNewsComposer({ apiBaseUrl, authBaseUrl }) {
           </fieldset>
           <div className="staff-news__locale-row">
             <label>Editing locale<select value={selectedLocale} onChange={(event) => setSelectedLocale(event.target.value)}>{draft.content.map((entry) => <option key={entry.locale} value={entry.locale}>{entry.locale}</option>)}</select></label>
-            {draft.content.length > 1 && <button type="button" onClick={removeSelectedLocale} disabled={locked}>Remove locale</button>}
+            {draft.content.length > 1 && !content.saved && <button type="button" onClick={removeSelectedLocale} disabled={locked}>Remove locale</button>}
           </div>
           <form className="staff-news__inline-form" onSubmit={addLocale}>
             <label>Add locale<input name="locale" placeholder="ja-JP" disabled={locked} /></label>
@@ -427,21 +482,21 @@ export default function StaffNewsComposer({ apiBaseUrl, authBaseUrl }) {
           </form>
         </details>
 
-        <fieldset className="staff-news__content" disabled={locked}>
+        <fieldset className="staff-news__content" disabled={readOnly}>
           <legend>Article content</legend>
           <label>Title<input value={content.title} onChange={(event) => updateSelectedContent({ title: event.target.value })} maxLength="200" required /></label>
           <label>Summary<textarea value={content.summary} onChange={(event) => updateSelectedContent({ summary: event.target.value })} maxLength="600" rows="3" required /></label>
           <StaffNewsRichEditor
             assets={assets}
             key={`${draft.id ?? 'new'}-${selectedLocale}`}
-            disabled={locked}
+            disabled={readOnly}
             document={content.document}
             onChange={(document) => updateSelectedContent({ document })}
             onReady={(editor) => { editorRef.current = editor; }}
           />
         </fieldset>
 
-        {!locked && <details className="staff-news__media" open>
+        {!locked && <details className="staff-news__media" open inert={readOnly}>
           <summary>Media and embeds</summary>
           <p>Uploads use a one-image Cloud Storage capability. The article stores only a verified opaque media ID.</p>
           <form onSubmit={uploadImage}>
@@ -482,8 +537,16 @@ export default function StaffNewsComposer({ apiBaseUrl, authBaseUrl }) {
           </form>
         </details>}
 
-        {!locked && !isStandaloneLocalDemo && <button className="staff-news__primary-action" type="button" onClick={() => void saveDraft()}>{localDemo ? 'Save local demo draft' : 'Save draft'}</button>}
-        {draft.id && !localDemo && <PublicationControls draft={draft} locked={locked} onPublish={() => void publishNow()} onPublishHistorically={publishHistorically} onSchedule={schedule} onUnpublish={() => void unpublish()} />}
+        {!locked && !isStandaloneLocalDemo && <div className="staff-news__save">
+          <button className="staff-news__primary-action" disabled={readOnly} type="button" onClick={() => void saveDraft()}>{localDemo ? 'Save local demo draft' : 'Save draft'}</button>
+          {saveNotice?.error
+            ? <div className="staff-news__save-error" role="alert" tabIndex={-1} ref={saveError}>
+                <strong>{revision || !draft.id ? 'Could not confirm save' : 'Editing paused'}</strong>
+                <p>{saveNotice.text}</p>
+              </div>
+            : <span role="status">{saveNotice?.text ?? (dirty ? 'Unsaved changes' : '')}</span>}
+        </div>}
+        {draft.id && !localDemo && <PublicationControls draft={draft} locked={locked} disabled={busy || dirty || !revision} onPublish={() => void publishNow()} onPublishHistorically={publishHistorically} onSchedule={schedule} onUnpublish={() => void unpublish()} />}
       </div>
     </section>
   );
@@ -521,7 +584,7 @@ export function StaffNewsRichEditor({ assets = [], disabled, document, onChange,
   }, [editor, onReady]);
 
   useEffect(() => {
-    editor?.setEditable(!disabled);
+    editor?.setEditable(!disabled, false);
   }, [disabled, editor]);
 
   function chooseTextStyle(event) {
@@ -605,25 +668,25 @@ export function StaffNewsRichEditor({ assets = [], disabled, document, onChange,
   );
 }
 
-function PublicationControls({ draft, locked, onPublish, onPublishHistorically, onSchedule, onUnpublish }) {
+function PublicationControls({ draft, locked, disabled, onPublish, onPublishHistorically, onSchedule, onUnpublish }) {
   if (draft.status === 'published') {
-    return <button type="button" onClick={onUnpublish}>Unpublish News</button>;
+    return <button type="button" disabled={disabled} onClick={onUnpublish}>Unpublish News</button>;
   }
   if (locked) return null;
   return <section className="staff-news__publication" aria-labelledby="staff-news-publication-heading">
     <h2 id="staff-news-publication-heading">Publication</h2>
-    <button type="button" onClick={onPublish}>Publish now</button>
+    <button type="button" disabled={disabled} onClick={onPublish}>Publish now</button>
     <form onSubmit={onSchedule}>
       <label>Publish at (your local time)<input name="publishAt" type="datetime-local" required /></label>
       <label>Unpublish at (optional, your local time)<input name="unpublishAt" type="datetime-local" /></label>
-      <button type="submit">Schedule publication</button>
+      <button type="submit" disabled={disabled}>Schedule publication</button>
     </form>
     <details className="staff-news__legacy-publication">
       <summary>Legacy article migration</summary>
       <p>Use this only when an existing article has a known original publication date. It makes the article public immediately and preserves that calendar date.</p>
       <form onSubmit={onPublishHistorically}>
         <label>Original publication date<input name="publishedOn" type="date" required /></label>
-        <button type="submit">Publish with historical date</button>
+        <button type="submit" disabled={disabled}>Publish with historical date</button>
       </form>
     </details>
   </section>;
@@ -645,6 +708,8 @@ function createEditableDraft(post) {
     content: post.content.map((entry) => ({
       document: entry.document === undefined ? createRichDocumentFromLegacy(entry.body) : createTiptapNewsDocument(entry.document),
       locale: entry.locale,
+      // A source-only PUT retains translations. Only a local addition can be removed here.
+      saved: true,
       summary: entry.summary,
       title: entry.title
     })),
@@ -722,7 +787,8 @@ function isLocalEditorDevelopment() {
 function statusForError(error) {
   if (isSignInRejection(error)) return 'Your staff sign-in has ended. Please sign in again.';
   if (error instanceof EditorialNewsApiError && error.kind === 'not-found') return 'That News record no longer exists or is not available to this staff account.';
-  if (error instanceof EditorialNewsApiError && error.kind === 'conflict') return 'News changed while you were editing it. Reload it before saving again.';
+  if (error instanceof EditorialNewsApiError && error.kind === 'conflict') return 'The saved version has changed. Copy your edits before reopening the article in another tab to compare versions.';
+  if (error instanceof EditorialNewsApiError && error.kind === 'translation') return 'Save the original language separately. Translation changes require review.';
   if (error instanceof EditorialNewsApiError && error.kind === 'validation') return 'MS-News did not accept that News change. Check the content and try again.';
   return 'News administration is not available right now. Please try again later.';
 }

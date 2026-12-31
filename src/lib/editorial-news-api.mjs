@@ -5,6 +5,7 @@ const maximumUploadBytes = 10 * 1024 * 1024;
 const maximumPreviewUrlLength = 8_192;
 const tokenPattern = /^[A-Za-z0-9._~-]+$/;
 const postIdPattern = /^[a-f0-9]{24}$/i;
+const revisionPattern = /^(?:legacy|[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12})$/;
 const assetIdPattern = /^nma_[a-f0-9]{32}$/;
 const localePattern = /^[a-z]{2,3}(?:-[A-Z][a-z]{3})?(?:-[A-Z]{2}|[0-9]{3})?$/;
 const slugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -18,7 +19,7 @@ const supportedImageTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
  * UI can provide useful feedback without disclosing deployment or auth detail.
  */
 export class EditorialNewsApiError extends Error {
-  /** @param {'configuration' | 'conflict' | 'invalid-response' | 'not-found' | 'rejected' | 'unavailable' | 'validation'} kind Safe presentation category. */
+  /** @param {'configuration' | 'conflict' | 'translation' | 'invalid-response' | 'not-found' | 'rejected' | 'unavailable' | 'validation'} kind Safe presentation category. */
   constructor(kind) {
     super('The staff News request could not be completed.');
     this.kind = kind;
@@ -99,7 +100,8 @@ export function createEditorialNewsListRequest(input) {
 }
 
 /**
- * Creates a staff read or lifecycle request for an opaque News post ID.
+ * Creates a draft or accesses a versioned record. Existing writes must carry
+ * the revision from the last validated read or mutation of this post.
  *
  * The optional body must be a JSON-safe object created by a component. This
  * module validates the endpoint choice but leaves content-field validation to
@@ -111,22 +113,23 @@ export function createEditorialNewsListRequest(input) {
 export function createEditorialNewsPostRequest(input) {
   const operation = input.operation;
   const postId = operation === 'create' ? undefined : readPostId(input.id);
+  const versioned = `/api/v1/editorial/news/${postId}/versioned`;
   const routes = {
     create: { method: 'POST', pathname: '/api/v1/editorial/news' },
-    publish: { method: 'POST', pathname: `/api/v1/editorial/news/${postId}/publish` },
-    read: { method: 'GET', pathname: `/api/v1/editorial/news/${postId}` },
-    save: { method: 'PUT', pathname: `/api/v1/editorial/news/${postId}` },
-    schedule: { method: 'POST', pathname: `/api/v1/editorial/news/${postId}/schedule` },
-    unpublish: { method: 'POST', pathname: `/api/v1/editorial/news/${postId}/unpublish` }
+    publish: { method: 'POST', pathname: versioned + '/publish' },
+    read: { method: 'GET', pathname: versioned },
+    save: { method: 'PUT', pathname: versioned },
+    schedule: { method: 'POST', pathname: versioned + '/schedule' },
+    unpublish: { method: 'POST', pathname: versioned + '/unpublish' }
   }[operation];
-  if (routes === undefined) throw new EditorialNewsApiError('validation');
+  if (!routes?.method) throw new EditorialNewsApiError('validation');
   if (operation === 'create' && input.id !== '') throw new EditorialNewsApiError('validation');
-  if (['create', 'save', 'schedule'].includes(operation) && !isRecord(input.body)) {
+  if (operation === 'read' ? input.body !== undefined : !isRecord(input.body)) throw new EditorialNewsApiError('validation');
+  if (operation !== 'read' && operation !== 'create' &&
+    (typeof input.body.revision !== 'string' || !revisionPattern.test(input.body.revision))) {
     throw new EditorialNewsApiError('validation');
   }
-  if (['read', 'publish', 'unpublish'].includes(operation) && input.body !== undefined) {
-    throw new EditorialNewsApiError('validation');
-  }
+  if (operation === 'save' && !isRecord(input.body.post)) throw new EditorialNewsApiError('validation');
 
   return createEditorialRequest({
     apiBaseUrl: input.apiBaseUrl,
@@ -247,15 +250,45 @@ export async function readEditorialNewsListResponse(response) {
   }
 }
 
-/** Maps an HTTP response to a safe full staff record. */
+/** Only allow known translation errors through to the editor, never raw service details. */
+async function checkPostResponse(response) {
+  if (response.ok) return;
+  if (response.status === 409) {
+    const value = await response.json().catch(() => undefined);
+    if (['translation_review_required', 'source_locale_required'].includes(value?.error?.code)) {
+      throw new EditorialNewsApiError('translation');
+    }
+  }
+  throw responseError(response.status);
+}
+
+/** Read the unversioned result of creating a new draft. */
 export async function readEditorialNewsPostResponse(response) {
-  if (!response.ok) throw responseError(response.status);
+  await checkPostResponse(response);
   try {
     return readEditorialNewsPost(await response.json());
   } catch (error) {
     if (error instanceof EditorialNewsApiError) throw error;
     throw new EditorialNewsApiError('invalid-response');
   }
+}
+
+/**
+ * Validate the post and its revision together. Never infer a missing revision
+ * from the timestamp or silently fall back to the legacy marker.
+ * @param {Response} response MS-News read or mutation response.
+ * @param {string} expectedId Record requested by this editor.
+ * @returns {Promise<{post: EditorialNewsPost, revision: string}>} The next editable snapshot.
+ */
+export async function readVersionedEditorialNewsPostResponse(response, expectedId) {
+  await checkPostResponse(response);
+  const value = await response.json().catch(() => undefined);
+  if (!isExactRecord(value, ['result', 'revision']) || typeof value.revision !== 'string'
+    || !revisionPattern.test(value.revision) || typeof expectedId !== 'string'
+    || value.result?.id !== expectedId.toLowerCase()) {
+    throw new EditorialNewsApiError('invalid-response');
+  }
+  return { post: readEditorialNewsPost({ result: value.result }), revision: value.revision };
 }
 
 /**

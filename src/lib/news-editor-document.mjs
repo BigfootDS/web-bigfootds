@@ -20,6 +20,7 @@ export function createTiptapNewsDocument(document) {
  * rejects unknown editor nodes rather than silently storing a partial article.
  * Tiptap omits content for blank paragraphs, but the service requires a
  * non-empty inline array. A single space preserves that paragraph's layout.
+ * A blank heading is a spacer too. Keep it out of the article's heading outline.
  */
 export function createRichNewsDocumentFromTiptap(value) {
   if (!isRecord(value) || value.type !== 'doc' || !Array.isArray(value.content)) {
@@ -36,11 +37,12 @@ function convertTopLevelNode(value) {
   const type = readNodeType(value);
   switch (type) {
     case 'paragraph': return convertParagraph(value);
-    case 'heading': return {
-      attrs: { level: readHeadingLevel(value.attrs) },
-      content: convertInlineNodes(value.content),
-      type
-    };
+    case 'heading': {
+      const level = readHeadingLevel(value.attrs);
+      const content = convertInlineNodes(value.content === undefined ? [] : value.content);
+      if (content.every(entry => !entry.text.trim())) return convertParagraph({ type: 'paragraph' });
+      return { attrs: { level }, content, type };
+    }
     case 'bulletList':
     case 'orderedList': return convertList(value, type);
     case 'blockquote': return { content: convertListChildren(value.content), type };
